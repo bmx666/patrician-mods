@@ -1,8 +1,9 @@
 #!/bin/sh
 # Builds every artifact (i686 Windows) and packs dist/patrician-mods-<version>.zip:
 #   winmm.dll, patrician-launcher.exe, mods/qol.dll, mods/localization.dll, mods/nosmc.dll, mods/settings.ini,
-#   mods/localization/<lang>.cpr (dist-template/mods/localization/<lang>/ packed by cprtool --lz, both games,
-#   tutorial voice folders <p2|p3>/musik/ and hidden files left out),
+#   mods/localization/<lang>.cpr (dist-template/mods/localization/<lang>/ packed by cprtool --lz into
+#   resources/localization/<lang>.cpr, both games, tutorial voice folders <p2|p3>/musik/ and hidden files left out;
+#   the folder comes from tools/unpack.sh),
 #   mods/qol.cpr (widescreen pictures dist-template/mods/qol/<p2|p3>/images/wide/ packed by cprtool --lz, hidden files
 #   left out; skipped when the folder is missing: qol.dll then makes them at run time),
 #   Win32/Mp3dec.asi, Win32/Aacdec.asi, optional/AIM.dll, optional/archiver.dll, licenses/, LICENSE, README.md
@@ -26,10 +27,11 @@ mkdir -p "$STAGE/mods" "$STAGE/Win32" "$STAGE/optional" "$STAGE/licenses"
 cp "$OUT/winmm.dll" "$OUT/patrician-launcher.exe" "$STAGE/"
 cp "$OUT/qol.dll" "$OUT/localization.dll" "$OUT/nosmc.dll" "$STAGE/mods/"
 cp dist-template/mods/settings.ini "$STAGE/mods/"
-mkdir -p "$STAGE/mods/localization"
+mkdir -p "$STAGE/mods/localization" resources/localization
 for dir in dist-template/mods/localization/*/; do
   lang=$(basename "$dir")
-  "$CPRTOOL" pack "$STAGE/mods/localization/$lang.cpr" "$dir" --skip p2/musik --skip p3/musik --lz
+  "$CPRTOOL" pack "resources/localization/$lang.cpr" "$dir" --skip p2/musik --skip p3/musik --lz
+  cp "resources/localization/$lang.cpr" "$STAGE/mods/localization/"
 done
 if [ -d dist-template/mods/qol ]; then
   "$CPRTOOL" pack "$STAGE/mods/qol.cpr" dist-template/mods/qol --lz
