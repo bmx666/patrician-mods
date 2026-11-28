@@ -1,0 +1,16 @@
+[package]
+name = "archiver"
+description = "Drop-in replacement of the resource archive reader archiver.dll of Patrician II / III (archiver.dll)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+pcore.workspace = true
+cpr.workspace = true
+
+[lib]
+name = "archiver"
+crate-type = ["cdylib"]

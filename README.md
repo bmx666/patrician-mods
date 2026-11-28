@@ -18,6 +18,7 @@ Mod loader and quality-of-life mod for **Patrician II** (GOG) and **Patrician II
 | `Win32\Mp3dec.asi` | MP3 decoder of the game's sound system, replaces the original (see below). |
 | `Win32\Aacdec.asi` | AAC decoder for the game's sound system (see below). |
 | `optional\AIM.dll` | Test version of a replacement of the game's image decoder `AIM.dll`, not installed by default (see below). |
+| `optional\archiver.dll` | Test version of a replacement of the game's archive reader `archiver.dll`, not installed by default (see below). |
 | `licenses\` | Licenses of the decoders minimp3 and FAAD3. |
 
 The graphics renderer `ddraw_dll.dll` is not part of this package. Get it from [patrician-ddraw](https://github.com/bmx666/patrician-ddraw/releases) and replace the game's file yourself.
@@ -141,6 +142,10 @@ texture_size=original   ; original = scale replacements to the game picture's si
 
 The fast-forward map of larger screen sizes of the [patrician-ddraw](https://github.com/bmx666/patrician-ddraw) renderer patches the original `AIM.dll` and is not available with this one.
 
+## Archive reader (`optional\archiver.dll`)
+
+A replacement of the game's `archiver.dll`, written in Rust: the same 41 exports and results, for both games. Every game resource is read through it: the archives `p2arch*.cpr`, the language archives and `mods\qol.cpr`, and files on disk. Archives are mapped into memory and served in place, as by the original; names are looked up in a hash table, and the Patrician II name lookup bug is not there, so `mods\loader.log` shows `archiver_names: not needed`. The mods work with it unchanged. Not read, as no archive of either game uses them: compressed entries and the older `BAUM` archive format. The archive writer functions were already disabled in the original and fail here too. To test it, back up the game's `archiver.dll` (`Archiver.dll` in Patrician II) and copy `optional\archiver.dll` over it; to go back, restore the backup.
+
 ## Settings (`mods\settings.ini`)
 
 ```ini
@@ -193,6 +198,7 @@ sh tools/package.sh          # dist/patrician-mods-<version>.zip
 | `crates/cprtool` | `cprtool`: packs / unpacks the language archives (host tool, run by `tools/package.sh`) |
 | `crates/nosmc` | `nosmc.dll` (x86 decoder: [iced-x86](https://github.com/icedland/iced), MIT) |
 | `crates/aim` | `aim.dll` → `optional\AIM.dll` |
+| `crates/archiver` | `archiver.dll` → `optional\archiver.dll` |
 | `crates/aimcodec` | shared: JPEG, PNG, AIM LZ, DXT and scaling of `aim.dll`, portable (`cargo test -p aimcodec --target <host>`) |
 | `crates/asi` | shared: Miles ASI codec registration and streaming |
 | `crates/asi-mp3` | `mp3dec.dll` → `Win32\Mp3dec.asi` (minimp3, C, CC0) |

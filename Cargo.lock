@@ -15,6 +15,14 @@ name = "aimcodec"
 version = "0.1.0"
 
 [[package]]
+name = "archiver"
+version = "0.1.0"
+dependencies = [
+ "cpr",
+ "pcore",
+]
+
+[[package]]
 name = "asi"
 version = "0.1.0"
 

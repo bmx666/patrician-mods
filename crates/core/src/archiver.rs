@@ -10,7 +10,8 @@
 //! ASCII upper -> lower, `/` -> `\`, the German letters of CP1252 and OEM (CP437/850) to one value each, every
 //! other byte unchanged. Runs before any archive or file is opened through the archiver (mod `start` at the game
 //! entry), so all hashes are built with the fixed function. The Patrician III `archiver.dll` indexes the table with
-//! zero-extended bytes and needs no fix.
+//! zero-extended bytes and needs no fix. The replacement `archiver.dll` (`crates/archiver`, export
+//! `patrician_mods_archiver`) folds names with [`table`] itself and is left alone.
 use crate::ffi::*;
 use crate::game::Base;
 use crate::mem::{bytes, rd32, write};
@@ -32,6 +33,8 @@ const TABLE_REF: u32 = 0x4c30;
 /// `mov eax,[flag]` at the start of the lazy table init: `a1` + flag address (table + 100h).
 const FLAG_REF: u32 = 0x4bb0;
 const TABLE_RVA: u32 = 0x1f0f0;
+/// Export of the replacement `archiver.dll`, which folds names with [`table`] itself.
+const MARKER: &[u8] = b"patrician_mods_archiver\0";
 
 /// Case and code page folding: (bytes, value).
 const FOLD: [(&[u8], u8); 4] = [
@@ -41,7 +44,8 @@ const FOLD: [(&[u8], u8); 4] = [
     (&[0xdf, 0xe1], 0xdf),             // ß
 ];
 
-fn table() -> [u8; 256] {
+/// The fixed name table: also the one of the replacement `archiver.dll` (`crates/archiver`).
+pub fn table() -> [u8; 256] {
     let mut t: [u8; 256] = core::array::from_fn(|i| (i as u8).to_ascii_lowercase());
     t[b'/' as usize] = b'\\';
     for (from, to) in FOLD {
@@ -58,9 +62,13 @@ pub fn fix_names(base: Base) -> Result<&'static str, String> {
     if base == Base::P3 {
         return Ok("not needed (Patrician III archiver.dll)");
     }
-    let module = unsafe { GetModuleHandleW(crate::wide("archiver.dll".as_ref()).as_ptr()) } as u32;
+    let handle = unsafe { GetModuleHandleW(crate::wide("archiver.dll".as_ref()).as_ptr()) };
+    let module = handle as u32;
     if module == 0 {
         return Err("archiver.dll not loaded".into());
+    }
+    if !unsafe { GetProcAddress(handle, MARKER.as_ptr()) }.is_null() {
+        return Ok("not needed (archiver.dll of patrician-mods)");
     }
     let table_va = module + TABLE_RVA;
     unsafe {
