@@ -11,6 +11,7 @@ Mod loader and quality-of-life mod for **Patrician II** (GOG) and **Patrician II
 | `winmm.dll` | Loads the mods when the game starts. Windows loads it automatically from the game folder. |
 | `patrician-launcher.exe` | Alternative way to start the game with the mods, without `winmm.dll` (for Wine / macOS). |
 | `mods\qol.dll` | Quality-of-life features and fixes of original bugs (see below). |
+| `mods\qol.cpr` | Ready-made widescreen pictures of `qol.dll` for the common sizes (see below). |
 | `mods\localization.dll` | Language files from `mods\localization\<lang>.cpr` (see below). |
 | `mods\nosmc.dll` | Faster drawing on Apple Silicon and other ARM64 hosts (see below). |
 | `mods\settings.ini` | Settings; every feature can be switched off. |
@@ -87,7 +88,7 @@ width=1920      ; 0 = 1280 x 1024 (the original size)
 height=1080
 ```
 
-With this resolution selected, the options list also steps through 33 common sizes (4:3, 5:4, 16:10, 16:9, 21:9, 32:9, Mac Retina) and the chosen one is saved to `[display]`. Any other size works as well: width 1026 to 4096 (even), height 720 to 2400. The size changes when a game is started or loaded. The top bar, the carving at the bottom right and the fast-travel map are fitted to the size; the map is made from the game's 2400 x 1800 master map at the largest 4:3 size that fits the screen. Their pictures and ini entries are made from the game's own files at every start, in `mods\qol\wide\`.
+With this resolution selected, the options list also steps through 33 common sizes (4:3, 5:4, 16:10, 16:9, 21:9, 32:9, Mac Retina) and the chosen one is saved to `[display]`. Any other size works as well: width 1026 to 4096 (even), height 720 to 2400. The size changes when a game is started or loaded. The top bar, the carving at the bottom right and the fast-travel map are fitted to the size; the map is made from the game's 2400 x 1800 master map at the largest 4:3 size that fits the screen. Their pictures for the common sizes come ready-made in `mods\qol.cpr`; a picture missing there (another size, or no `mods\qol.cpr`) and the ini entries are made from the game's own files at every start, in `mods\qol\wide\`.
 
 ## Language (`mods\localization.dll`)
 

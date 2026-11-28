@@ -9,7 +9,10 @@
 //!   ids of the overview maps (only listed textures are loaded)
 //!
 //! `arc_CreateFile` / `arc_CreateMemMapped` of `archiver.dll` are detoured, and in P3 `cpr_OpenFile` (own body there,
-//! in P2 it calls `arc_CreateFile`); chained after `localization.dll`, which loads first by name. The first request
+//! in P2 it calls `arc_CreateFile`); chained after `localization.dll`, which loads first by name. A picture of the
+//! layout found in the archive `mods\qol.cpr` (entries `<p2|p3>\images\wide\...`, made by `cprtool pack` from
+//! `dist-template/mods/qol/`, indexed once at start) is opened from it: a container of its own
+//! (`arc_CreateContainerEx(path, 0)` + `arc_AppendArchive`), as in `localization.dll`. Otherwise the first request
 //! of one of these names in a run reads the base file through the previous entry of the same kind (so a language
 //! file of `localization.dll` is the base), writes the result to `mods\qol\wide\<name>` and opens that file
 //! (container NULL = file on disk); later requests open it directly. Anything else, or a failure, goes to the
@@ -43,6 +46,9 @@ type CprOpen = unsafe extern "C" fn(*const u8, u32) -> u32;
 type FileLength = unsafe extern "C" fn(u32) -> i32;
 type Read = unsafe extern "C" fn(u32, *mut u8, i32) -> i32;
 type ReleaseFile = unsafe extern "C" fn(u32) -> u32;
+type CreateContainerEx = unsafe extern "C" fn(*const u8, u32) -> u32;
+type AppendArchive = unsafe extern "C" fn(u32, *const u8) -> u32;
+type ReleaseContainer = unsafe extern "C" fn(u32);
 
 struct Cache {
     /// ANSI `<game>\mods\qol\wide\`.
@@ -50,6 +56,10 @@ struct Cache {
     dir: PathBuf,
     /// Lower-case relative name -> NUL-terminated ANSI path (None = making it failed, original file used).
     made: HashMap<Vec<u8>, Option<Vec<u8>>>,
+    /// Archiver container of `mods\qol.cpr` (0 = none).
+    container: u32,
+    /// Lower-case relative name (`images\wide\...`) -> NUL-terminated entry name in [`Cache::container`].
+    packed: HashMap<Vec<u8>, Vec<u8>>,
 }
 
 static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
@@ -61,7 +71,10 @@ pub fn install(p: &mut Plan, base: Base) -> Result<(), String> {
     let game = exe.iter().rposition(|&c| c == b'\\').map(|i| &exe[..=i]).ok_or("no game folder")?;
     let mut dir_ansi = game.to_vec();
     dir_ansi.extend_from_slice(b"mods\\qol\\wide\\");
-    let dir = pcore::paths::mods_dir().ok_or("no mods folder")?.join("qol").join("wide");
+    let mods = pcore::paths::mods_dir().ok_or("no mods folder")?;
+    let dir = mods.join("qol").join("wide");
+    let mut archive_ansi = game.to_vec();
+    archive_ansi.extend_from_slice(b"mods\\qol.cpr\0");
 
     let module = unsafe { GetModuleHandleW(pcore::wide("archiver.dll".as_ref()).as_ptr()) };
     if module.is_null() {
@@ -88,8 +101,66 @@ pub fn install(p: &mut Plan, base: Base) -> Result<(), String> {
         let t = p.detour(cpr, &PROLOGUE_CPR, cpr_open as *const () as usize as u32)?;
         CPR_OPEN.store(t, Ordering::Relaxed);
     }
-    *CACHE.lock().map_err(|_| "cache lock")? = Some(Cache { dir_ansi, dir, made: HashMap::new() });
+    let archive = mods.join("qol.cpr");
+    let (container, packed) = if archive.is_file() {
+        match packed(&archive, base).and_then(|e| Ok((open_container(&archive_ansi, &export)?, e))) {
+            Ok((c, e)) => {
+                log::write("qol", &format!("widescreen: {} pictures in qol.cpr", e.len()));
+                (c, e)
+            }
+            Err(e) => {
+                log::write("qol", &format!("widescreen: qol.cpr skipped ({e}), pictures made at run time"));
+                (0, HashMap::new())
+            }
+        }
+    } else {
+        (0, HashMap::new())
+    };
+    *CACHE.lock().map_err(|_| "cache lock")? = Some(Cache { dir_ansi, dir, made: HashMap::new(), container, packed });
     Ok(())
+}
+
+/// Pictures of `base` in the archive at `path`: key (`images\wide\...`, lower case) -> NUL-terminated entry name.
+fn packed(path: &std::path::Path, base: Base) -> Result<HashMap<Vec<u8>, Vec<u8>>, String> {
+    let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let prefix = format!("{}\\", base.dir()).into_bytes();
+    let mut out = HashMap::new();
+    for e in cpr::index(&mut f).map_err(|e| e.to_string())? {
+        let name: Vec<u8> = e.name.iter().map(|&c| if c == b'/' { b'\\' } else { c.to_ascii_lowercase() }).collect();
+        let Some(key) = name.strip_prefix(prefix.as_slice()).filter(|k| k.starts_with(b"images\\wide\\")) else {
+            continue;
+        };
+        if name.len() < MAX_PATH {
+            let mut entry = e.name.clone();
+            entry.push(0);
+            out.insert(key.to_vec(), entry);
+        }
+    }
+    if out.is_empty() {
+        return Err(format!("no {} pictures", base.dir()));
+    }
+    Ok(out)
+}
+
+/// Container with only the archive at `path` (ANSI, NUL-terminated).
+fn open_container(path: &[u8], export: &dyn Fn(&str) -> Result<u32, String>) -> Result<u32, String> {
+    if path.len() > MAX_PATH {
+        return Err("path too long".into());
+    }
+    unsafe {
+        let create: CreateContainerEx = core::mem::transmute(export("arc_CreateContainerEx")? as usize);
+        let append: AppendArchive = core::mem::transmute(export("arc_AppendArchive")? as usize);
+        let release: ReleaseContainer = core::mem::transmute(export("arc_ReleaseContainer")? as usize);
+        let c = create(path.as_ptr(), 0);
+        if c == 0 {
+            return Err("arc_CreateContainerEx failed".into());
+        }
+        if append(c, path.as_ptr()) == 0 {
+            release(c);
+            return Err("archiver.dll did not open it".into());
+        }
+        Ok(c)
+    }
 }
 
 /// How a file was asked for: through `arc_CreateFile` / `arc_CreateMemMapped` or `cpr_OpenFile` (container).
@@ -101,8 +172,8 @@ enum Via {
 
 unsafe extern "C" fn cpr_open(name: *const u8, container: u32) -> u32 {
     let orig: CprOpen = core::mem::transmute(CPR_OPEN.load(Ordering::Relaxed) as usize);
-    if let Some(path) = file_for(Via::Cpr(container), name) {
-        let f = orig(path.as_ptr(), 0);
+    if let Some((c, path)) = file_for(Via::Cpr(container), name) {
+        let f = orig(path.as_ptr(), c);
         if f != 0 {
             return f;
         }
@@ -112,8 +183,8 @@ unsafe extern "C" fn cpr_open(name: *const u8, container: u32) -> u32 {
 
 unsafe extern "C" fn create_file(container: u32, name: *const u8) -> u32 {
     let orig: CreateFile = core::mem::transmute(CREATE_FILE.load(Ordering::Relaxed) as usize);
-    if let Some(path) = file_for(Via::Arc(container), name) {
-        let f = orig(0, path.as_ptr());
+    if let Some((c, path)) = file_for(Via::Arc(container), name) {
+        let f = orig(c, path.as_ptr());
         if f != 0 {
             return f;
         }
@@ -123,8 +194,8 @@ unsafe extern "C" fn create_file(container: u32, name: *const u8) -> u32 {
 
 unsafe extern "C" fn mem_mapped(container: u32, name: *const u8, ptr: *mut u32, len: *mut u32) -> u32 {
     let orig: MemMapped = core::mem::transmute(MEM_MAPPED.load(Ordering::Relaxed) as usize);
-    if let Some(path) = file_for(Via::Arc(container), name) {
-        let m = orig(0, path.as_ptr(), ptr, len);
+    if let Some((c, path)) = file_for(Via::Arc(container), name) {
+        let m = orig(c, path.as_ptr(), ptr, len);
         if m != 0 {
             return m;
         }
@@ -177,24 +248,29 @@ fn kind(key: &[u8], l: &Layout) -> Option<Kind> {
     l.maps.contains(&m).then_some(Kind::Map)
 }
 
-/// Path of the made file for `name`, made on the first request.
-unsafe fn file_for(via: Via, name: *const u8) -> Option<Vec<u8>> {
+/// Container and NUL-terminated name to open for `name`: the entry of `mods\qol.cpr`, else the made file
+/// (container 0), made on the first request.
+unsafe fn file_for(via: Via, name: *const u8) -> Option<(u32, Vec<u8>)> {
     let key = key_of(name)?;
     let l = current_layout();
     let k = kind(&key, l)?;
     let mut guard = CACHE.lock().ok()?;
     let cache = guard.as_mut()?;
+    if let Some(entry) = cache.packed.get(&key) {
+        return Some((cache.container, entry.clone()));
+    }
+    let disk = |p: Option<Vec<u8>>| p.map(|p| (0, p));
     if let Some(done) = cache.made.get(&key) {
-        return done.clone();
+        return disk(done.clone());
     }
     if let Kind::Map = k {
         make_maps(cache, via, l);
-        return cache.made.get(&key).cloned().flatten();
+        return disk(cache.made.get(&key).cloned().flatten());
     }
     let res = make(via, name, &k, l).and_then(|data| cache.store(&key, &data));
     let out = done(&key, res);
     cache.made.insert(key, out.clone());
-    out
+    disk(out)
 }
 
 impl Cache {
@@ -227,14 +303,19 @@ fn done(key: &[u8], res: Result<Vec<u8>, String>) -> Option<Vec<u8>> {
     }
 }
 
-/// Every overview map of the layout: the master read once, all sizes resampled together, then encoded and written
-/// in parallel; each one entered in the cache (None when it failed).
+/// Every overview map of the layout not in `mods\qol.cpr`: the master read once, all sizes resampled together, then
+/// encoded and written in parallel; each one entered in the cache (None when it failed).
 unsafe fn make_maps(cache: &mut Cache, via: Via, l: &Layout) {
-    let keys: Vec<Vec<u8>> = l.maps.iter().map(|&(w, h)| format!("images\\wide\\map_{w}x{h}.bmp").into_bytes()).collect();
+    let key = |&(w, h): &(u32, u32)| format!("images\\wide\\map_{w}x{h}.bmp").into_bytes();
+    let sizes: Vec<(u32, u32)> = l.maps.iter().copied().filter(|s| !cache.packed.contains_key(&key(s))).collect();
+    if sizes.is_empty() {
+        return;
+    }
+    let keys: Vec<Vec<u8>> = sizes.iter().map(key).collect();
     let start = std::time::Instant::now();
     let maps = read(via, b"images/Vollansichtskarte.bmp\0".as_ptr())
         .and_then(|b| Bmp::parse(&b))
-        .and_then(|m| resample_all(&m, &l.maps));
+        .and_then(|m| resample_all(&m, &sizes));
     let maps = match maps {
         Ok(maps) => maps,
         Err(e) => {
@@ -258,10 +339,11 @@ unsafe fn make_maps(cache: &mut Cache, via: Via, l: &Layout) {
     log::write(
         "qol",
         &format!(
-            "widescreen: {count} of {} overview maps made in {} ms (resampled in {} ms), {threads} threads",
-            l.maps.len(),
+            "widescreen: {count} of {} overview maps made in {} ms (resampled in {} ms), {threads} threads, {} in qol.cpr",
+            sizes.len(),
             start.elapsed().as_millis(),
-            resampled.as_millis()
+            resampled.as_millis(),
+            l.maps.len() - sizes.len()
         ),
     );
 }

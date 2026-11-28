@@ -12,4 +12,5 @@ name = "qol"
 crate-type = ["cdylib"]
 
 [dependencies]
+cpr.workspace = true
 pcore.workspace = true

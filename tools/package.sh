@@ -3,6 +3,8 @@
 #   winmm.dll, patrician-launcher.exe, mods/qol.dll, mods/localization.dll, mods/nosmc.dll, mods/settings.ini,
 #   mods/localization/<lang>.cpr (dist-template/mods/localization/<lang>/ packed by cprtool, both games,
 #   tutorial voice folders <p2|p3>/musik/ and hidden files left out),
+#   mods/qol.cpr (widescreen pictures dist-template/mods/qol/<p2|p3>/images/wide/ packed by cprtool, hidden files left
+#   out; skipped when the folder is missing: qol.dll then makes them at run time),
 #   Win32/Mp3dec.asi, Win32/Aacdec.asi, optional/AIM.dll, licenses/, LICENSE, README.md
 # Requires: Rust (target i686-pc-windows-gnu + the host target for cprtool), zig, cargo-zigbuild, zip.
 set -eu
@@ -29,6 +31,9 @@ for dir in dist-template/mods/localization/*/; do
   lang=$(basename "$dir")
   "$CPRTOOL" pack "$STAGE/mods/localization/$lang.cpr" "$dir" --skip p2/musik --skip p3/musik
 done
+if [ -d dist-template/mods/qol ]; then
+  "$CPRTOOL" pack "$STAGE/mods/qol.cpr" dist-template/mods/qol
+fi
 find "$STAGE" -name .DS_Store -delete
 # Miles codecs: both games load Win32\*.asi (AIL_set_redist_directory "./win32")
 cp "$OUT/mp3dec.dll" "$STAGE/Win32/Mp3dec.asi"
