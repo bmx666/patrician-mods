@@ -1,6 +1,6 @@
 # Patrician mods
 
-Quality-of-life mods, widescreen and translations for **Patrician II** (GOG) and **Patrician III** (GOG). The game files stay unchanged: everything is applied in memory when the game starts.
+Quality-of-life mods, widescreen and translations for **Patrician II** (GOG) and **Patrician III** (GOG and Steam). The game files stay unchanged: everything is applied in memory when the game starts.
 
 > **Early test version.** If something goes wrong, please [open an issue](https://github.com/bmx666/patrician-mods/issues) and attach `mods\loader.log` from the game folder.
 
@@ -33,7 +33,7 @@ Both work together: `qol.dll` runs under the P3Modding modloader, and P3Modding 
 |---|---|
 | Patrician II, GOG UK v1.1 | supported |
 | Patrician III, GOG 1.1 | supported |
-| Patrician III, Steam | not yet |
+| Patrician III, Steam | supported |
 
 Any other version is detected and left alone. The skipped features are listed in `mods\loader.log`.
 
