@@ -643,7 +643,7 @@ pub fn widescreen(p: &mut Plan, base: Base) -> Result<(), String> {
     unsafe { core::ptr::copy_nonoverlapping(code.as_ptr(), block as *mut u8, code.len()) };
     log::write(
         "qol",
-        &format!("widescreen: {} presets, resolution 3 = {}x{} (cache mods\\qol\\wide)", np, start.w, start.h),
+        &format!("widescreen: {} presets, resolution 3 = {}x{} (made in mods\\cache\\qol\\wide)", np, start.w, start.h),
     );
     Ok(())
 }

@@ -14,7 +14,7 @@
 //! `dist-template/mods/qol/`, indexed once at start) is opened from it: a container of its own
 //! (`arc_CreateContainerEx(path, 0)` + `arc_AppendArchive`), as in `localization.dll`. Otherwise the first request
 //! of one of these names in a run reads the base file through the previous entry of the same kind (so a language
-//! file of `localization.dll` is the base), writes the result to `mods\qol\wide\<name>` and opens that file
+//! file of `localization.dll` is the base), writes the result to `mods\cache\qol\wide\<name>` and opens that file
 //! (container NULL = file on disk); later requests open it directly. Anything else, or a failure, goes to the
 //! previous entry unchanged.
 use super::{current_layout, Layout};
@@ -51,7 +51,7 @@ type AppendArchive = unsafe extern "C" fn(u32, *const u8) -> u32;
 type ReleaseContainer = unsafe extern "C" fn(u32);
 
 struct Cache {
-    /// ANSI `<game>\mods\qol\wide\`.
+    /// ANSI `<game>\mods\cache\qol\wide\`.
     dir_ansi: Vec<u8>,
     dir: PathBuf,
     /// Lower-case relative name -> NUL-terminated ANSI path (None = making it failed, original file used).
@@ -70,9 +70,10 @@ pub fn install(p: &mut Plan, base: Base) -> Result<(), String> {
     let exe = &buf[..len.min(MAX_PATH)];
     let game = exe.iter().rposition(|&c| c == b'\\').map(|i| &exe[..=i]).ok_or("no game folder")?;
     let mut dir_ansi = game.to_vec();
-    dir_ansi.extend_from_slice(b"mods\\qol\\wide\\");
+    dir_ansi.extend_from_slice(pcore::paths::CACHE_ANSI);
+    dir_ansi.extend_from_slice(b"qol\\wide\\");
     let mods = pcore::paths::mods_dir().ok_or("no mods folder")?;
-    let dir = mods.join("qol").join("wide");
+    let dir = pcore::paths::cache_dir().ok_or("no mods folder")?.join("qol").join("wide");
     let mut archive_ansi = game.to_vec();
     archive_ansi.extend_from_slice(b"mods\\qol.cpr\0");
 
@@ -275,7 +276,7 @@ unsafe fn file_for(via: Via, name: *const u8) -> Option<(u32, Vec<u8>)> {
 }
 
 impl Cache {
-    /// `data` written to `mods\qol\wide\<key>`; its NUL-terminated ANSI path.
+    /// `data` written to `mods\cache\qol\wide\<key>`; its NUL-terminated ANSI path.
     fn store(&self, key: &[u8], data: &[u8]) -> Result<Vec<u8>, String> {
         let rel = String::from_utf8_lossy(key).into_owned();
         let path = self.dir.join(&rel);

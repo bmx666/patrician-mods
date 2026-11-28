@@ -1,4 +1,5 @@
-//! Game folder layout: `<game>\<exe>`, `<game>\mods\settings.ini`, `<game>\mods\loader.log`, `<game>\mods\*.dll`.
+//! Game folder layout: `<game>\<exe>`, `<game>\mods\settings.ini`, `<game>\mods\loader.log`, `<game>\mods\*.dll`,
+//! `<game>\mods\cache\`.
 use crate::game::Base;
 use std::path::PathBuf;
 
@@ -21,6 +22,15 @@ pub fn localization_dir(lang: &str, base: Base) -> Option<PathBuf> {
 pub fn localization_archive(lang: &str) -> Option<PathBuf> {
     mods_dir().map(|d| d.join("localization").join(format!("{lang}.cpr")))
 }
+
+/// `<game>\mods\cache`: files the mods make at run time (each one made again in every run that uses it; the folder
+/// can be deleted).
+pub fn cache_dir() -> Option<PathBuf> {
+    mods_dir().map(|d| d.join("cache"))
+}
+
+/// [`cache_dir`] relative to the game folder, ANSI with the trailing `\`, for paths handed to the game's archiver.
+pub const CACHE_ANSI: &[u8] = b"mods\\cache\\";
 
 pub fn settings() -> Option<PathBuf> {
     mods_dir().map(|d| d.join("settings.ini"))
