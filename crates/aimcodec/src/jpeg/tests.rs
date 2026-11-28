@@ -836,3 +836,114 @@ fn encoder_rejects_bad_arguments() {
     assert!(encode(&[0; 12], 2, 2, 6, PixelOrder::Gray, &p).is_ok(), "pitch larger than a row");
     assert!(encode(&[0; 4], 70000, 1, 4, PixelOrder::Gray, &p).is_err());
 }
+
+#[test]
+fn decode_to_matches_decode_and_write_to() {
+    let (w, h) = (37, 23);
+    let img = test_image(w, h);
+    let mut streams = Vec::new();
+    for sub in SUBSAMPLINGS {
+        streams.push(encode_rgba(&img, w, h, &params(80, Color::YCbCr, sub)));
+        streams.push(encode_rgba(&img, w, h, &params(80, Color::YCbCrA, sub)));
+    }
+    streams.push(encode_rgba(&img, w, h, &params(80, Color::Gray, Subsampling::None)));
+    let orders = [PixelOrder::Gray, PixelOrder::Rgb, PixelOrder::Bgr, PixelOrder::Rgba, PixelOrder::Bgra];
+    for (i, jpg) in streams.iter().enumerate() {
+        let image = decode(jpg).unwrap();
+        for order in orders {
+            // Smaller, equal and larger targets, with row padding.
+            for (tw, th) in [(w, h), (w - 5, h - 3), (w + 4, h + 2)] {
+                let pitch = tw * order.bytes() + 3;
+                let mut want = vec![0x5au8; pitch * th];
+                let mut got = want.clone();
+                image.write_to(&mut want, pitch, tw, th, order).unwrap();
+                decode_to(jpg, &mut got, pitch, tw, th, order).unwrap();
+                assert_eq!(got, want, "stream {i} {order:?} {tw}x{th}");
+            }
+        }
+        let mut tiny = vec![0u8; 10];
+        assert!(decode_to(jpg, &mut tiny, 40, w, h, PixelOrder::Rgba).is_err());
+    }
+}
+
+/// The inverse transform of the earlier version of `dct.rs`, with 64-bit sums: the 32-bit one must match it for
+/// the coefficients of valid streams.
+fn idct_reference(coefs: &[i16; 64], quant: &[u16; 64]) -> [u8; 64] {
+    fn descale(x: i64, n: u32) -> i64 {
+        (x + (1 << (n - 1))) >> n
+    }
+    fn idct_1d(x: [i64; 8]) -> [i64; 8] {
+        let z1 = (x[2] + x[6]) * 4433;
+        let tmp2 = z1 + x[6] * -15137;
+        let tmp3 = z1 + x[2] * 6270;
+        let tmp0 = (x[0] + x[4]) << 13;
+        let tmp1 = (x[0] - x[4]) << 13;
+        let (tmp10, tmp13, tmp11, tmp12) = (tmp0 + tmp3, tmp0 - tmp3, tmp1 + tmp2, tmp1 - tmp2);
+        let (mut t0, mut t1, mut t2, mut t3) = (x[7], x[5], x[3], x[1]);
+        let (z1, z2, z3, z4) = (t0 + t3, t1 + t2, t0 + t2, t1 + t3);
+        let z5 = (z3 + z4) * 9633;
+        t0 *= 2446;
+        t1 *= 16819;
+        t2 *= 25172;
+        t3 *= 12299;
+        let z1 = z1 * -7373;
+        let z2 = z2 * -20995;
+        let z3 = z3 * -16069 + z5;
+        let z4 = z4 * -3196 + z5;
+        t0 += z1 + z3;
+        t1 += z2 + z4;
+        t2 += z2 + z3;
+        t3 += z1 + z4;
+        [tmp10 + t3, tmp11 + t2, tmp12 + t1, tmp13 + t0, tmp13 - t0, tmp12 - t1, tmp11 - t2, tmp10 - t3]
+    }
+    let mut ws = [0i64; 64];
+    for col in 0..8 {
+        let y = idct_1d(core::array::from_fn(|row| coefs[row * 8 + col] as i64 * quant[row * 8 + col] as i64));
+        for row in 0..8 {
+            ws[row * 8 + col] = descale(y[row], 11);
+        }
+    }
+    let mut out = [0u8; 64];
+    for row in 0..8 {
+        let y = idct_1d(core::array::from_fn(|k| ws[row * 8 + k]));
+        for k in 0..8 {
+            out[row * 8 + k] = (descale(y[k], 18) + 128).clamp(0, 255) as u8;
+        }
+    }
+    out
+}
+
+#[test]
+fn idct_32_bit_matches_the_64_bit_sums() {
+    let mut rng = Lcg(0x1dc7);
+    for round in 0..20000 {
+        // Coefficients of valid streams: 8x8 samples transformed and quantized as the encoder does, at quantizer
+        // steps from 1 (the largest coefficients) up; every fourth block of extreme samples only (-128 / 127).
+        let step = if round % 3 == 0 { 1 } else { 1 + (rng.next() % 64) as u16 };
+        let quant: [u16; 64] = core::array::from_fn(|_| if step == 1 { 1 } else { 1 + (rng.next() % step as usize) as u16 });
+        let extreme = round % 4 == 0;
+        let mut samples: [i64; 64] = core::array::from_fn(|_| {
+            if extreme {
+                if rng.next() % 2 == 0 { -128 } else { 127 }
+            } else {
+                (rng.next() % 256) as i64 - 128
+            }
+        });
+        super::dct::fdct(&mut samples);
+        let coefs = super::dct::quantize(&samples, &quant);
+        let mut got = [0u8; 64];
+        super::dct::idct(&coefs, &quant, &mut got, 8);
+        assert_eq!(got, idct_reference(&coefs, &quant), "round {round}");
+    }
+}
+
+#[test]
+fn colour_tables_match_the_formula() {
+    for y in 0..=255u8 {
+        for cb in 0..=255u8 {
+            for cr in 0..=255u8 {
+                assert_eq!(decode::ycc_to_rgb_fast(y, cb, cr), decode::ycc_to_rgb(y, cb, cr), "{y} {cb} {cr}");
+            }
+        }
+    }
+}

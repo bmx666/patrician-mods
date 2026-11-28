@@ -18,7 +18,7 @@ mod tables;
 #[cfg(test)]
 mod tests;
 
-pub use decode::{decode, read_header};
+pub use decode::{decode, decode_to, read_header};
 pub use encode::encode;
 
 /// Largest image (pixels) read or written: 16 Mpx, 4096 x 4096.

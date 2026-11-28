@@ -4,7 +4,7 @@
 
 use super::dct;
 use super::tables::ZIGZAG;
-use super::{Error, Header, Image, Result, MAX_PIXELS};
+use super::{Error, Header, Image, PixelOrder, Result, MAX_PIXELS};
 
 /// Huffman decoding table: 9-bit lookup, then the canonical code ranges of lengths 10..16.
 struct Huffman {
@@ -576,7 +576,8 @@ impl<'a> Decoder<'a> {
         Ok(())
     }
 
-    fn image(&self) -> Result<Image> {
+    /// The samples of every component (inverse-transformed blocks), each with its row stride.
+    fn planes(&self) -> Result<Vec<(Vec<u8>, usize)>> {
         let frame = self.frame.as_ref().ok_or(Error::Format("no frame"))?;
         if self.scans == 0 {
             return Err(Error::Format("no scan"));
@@ -594,38 +595,136 @@ impl<'a> Decoder<'a> {
             }
             planes.push((plane, stride));
         }
-        let (w, h) = (frame.width, frame.height);
-        let n = frame.comps.len();
+        Ok(planes)
+    }
+
+    fn image(&self) -> Result<Image> {
+        let planes = self.planes()?;
+        let frame = self.frame.as_ref().ok_or(Error::Format("no frame"))?;
+        let (w, h, n) = (frame.width, frame.height, frame.comps.len());
+        let order = match n {
+            1 => PixelOrder::Gray,
+            3 => PixelOrder::Rgb,
+            _ => PixelOrder::Rgba,
+        };
         let mut pixels = vec![0u8; w * h * n];
+        self.write(&planes, &mut pixels, w * n, w, h, order);
+        Ok(Image { width: w as u32, height: h as u32, channels: n as u8, pixels })
+    }
+
+    /// The pixels into `out`, rows `pitch` bytes apart, `w` x `h` of them (at most the frame's; checked by the
+    /// caller), in `order`, exactly as [`Image::write_to`] gives them from the decoded image: chroma upsampled by
+    /// repeating samples, YCbCr converted unless an Adobe marker says RGB, grey repeated, alpha 0xff without a fourth
+    /// component, the luminance for grey output of a colour image.
+    fn write(&self, planes: &[(Vec<u8>, usize)], out: &mut [u8], pitch: usize, w: usize, h: usize, order: PixelOrder) {
+        let Some(frame) = self.frame.as_ref() else { return };
+        let n = frame.comps.len();
         let raw = self.adobe_transform == Some(0);
-        let mut row = vec![[0u8; 4]; w];
+        // The sample column of each output column, for a component with fewer columns than the frame.
+        let columns: Vec<Option<Vec<usize>>> = frame
+            .comps
+            .iter()
+            .map(|c| (c.h != frame.hmax).then(|| (0..w).map(|x| x * c.h / frame.hmax).collect()))
+            .collect();
+        let mut rows = vec![vec![0u8; w]; n];
+        let bpp = order.bytes();
         for y in 0..h {
             for (k, c) in frame.comps.iter().enumerate() {
                 let (plane, stride) = &planes[k];
                 let line = &plane[(y * c.v / frame.vmax) * stride..];
-                for (x, px) in row.iter_mut().enumerate() {
-                    px[k] = line[x * c.h / frame.hmax];
-                }
-            }
-            let out = &mut pixels[y * w * n..(y + 1) * w * n];
-            for (o, px) in out.chunks_exact_mut(n).zip(&row) {
-                match n {
-                    1 => o[0] = px[0],
-                    _ => {
-                        let rgb = if raw { [px[0], px[1], px[2]] } else { ycc_to_rgb(px[0], px[1], px[2]) };
-                        o[..3].copy_from_slice(&rgb);
-                        if n == 4 {
-                            o[3] = px[3];
+                match &columns[k] {
+                    None => rows[k].copy_from_slice(&line[..w]),
+                    Some(map) => {
+                        for (s, &x) in rows[k].iter_mut().zip(map) {
+                            *s = line[x];
                         }
                     }
                 }
             }
+            let rgba = |x: usize| -> [u8; 4] {
+                if n == 1 {
+                    let g = rows[0][x];
+                    return [g, g, g, 0xff];
+                }
+                let (a, b, c) = (rows[0][x], rows[1][x], rows[2][x]);
+                let [r, g, b] = if raw { [a, b, c] } else { ycc_to_rgb_fast(a, b, c) };
+                [r, g, b, if n == 4 { rows[3][x] } else { 0xff }]
+            };
+            let row = &mut out[y * pitch..y * pitch + w * bpp];
+            match order {
+                PixelOrder::Gray if n == 1 => row.copy_from_slice(&rows[0]),
+                PixelOrder::Gray => {
+                    for (x, o) in row.iter_mut().enumerate() {
+                        let [r, g, b, _] = rgba(x);
+                        *o = super::encode::rgb_to_ycc(r, g, b)[0];
+                    }
+                }
+                PixelOrder::Rgb => {
+                    for (x, o) in row.chunks_exact_mut(3).enumerate() {
+                        let [r, g, b, _] = rgba(x);
+                        o.copy_from_slice(&[r, g, b]);
+                    }
+                }
+                PixelOrder::Bgr => {
+                    for (x, o) in row.chunks_exact_mut(3).enumerate() {
+                        let [r, g, b, _] = rgba(x);
+                        o.copy_from_slice(&[b, g, r]);
+                    }
+                }
+                PixelOrder::Rgba => {
+                    for (x, o) in row.chunks_exact_mut(4).enumerate() {
+                        o.copy_from_slice(&rgba(x));
+                    }
+                }
+                PixelOrder::Bgra => {
+                    for (x, o) in row.chunks_exact_mut(4).enumerate() {
+                        let [r, g, b, a] = rgba(x);
+                        o.copy_from_slice(&[b, g, r, a]);
+                    }
+                }
+            }
         }
-        Ok(Image { width: w as u32, height: h as u32, channels: n as u8, pixels })
     }
 }
 
-/// YCbCr to RGB with the 16-bit fixed point of the IJG library (`jdcolor.c`).
+/// Terms of [`ycc_to_rgb`] per chroma value, as the tables of `jdcolor.c`: red from Cr, blue from Cb (both
+/// rounded), green from Cb (with the rounding) and from Cr (before the shift).
+struct YccTables {
+    cr_r: [i32; 256],
+    cb_b: [i32; 256],
+    cb_g: [i32; 256],
+    cr_g: [i32; 256],
+}
+
+const YCC: YccTables = {
+    const ONE_HALF: i32 = 1 << 15;
+    let mut t = YccTables { cr_r: [0; 256], cb_b: [0; 256], cb_g: [0; 256], cr_g: [0; 256] };
+    let mut i = 0;
+    while i < 256 {
+        let c = i as i32 - 128;
+        t.cr_r[i] = (91881 * c + ONE_HALF) >> 16;
+        t.cb_b[i] = (116130 * c + ONE_HALF) >> 16;
+        t.cb_g[i] = -22554 * c + ONE_HALF;
+        t.cr_g[i] = -46802 * c;
+        i += 1;
+    }
+    t
+};
+
+/// [`ycc_to_rgb`] by tables (the same results).
+#[inline(always)]
+pub(super) fn ycc_to_rgb_fast(y: u8, cb: u8, cr: u8) -> [u8; 3] {
+    static T: YccTables = YCC;
+    let y = y as i32;
+    let r = y + T.cr_r[cr as usize];
+    let g = y + ((T.cb_g[cb as usize] + T.cr_g[cr as usize]) >> 16);
+    let b = y + T.cb_b[cb as usize];
+    [r.clamp(0, 255) as u8, g.clamp(0, 255) as u8, b.clamp(0, 255) as u8]
+}
+
+/// YCbCr to RGB with the 16-bit fixed point of the IJG library (`jdcolor.c`): the formula that the tables of
+/// [`ycc_to_rgb_fast`] hold, kept for the tests.
+#[cfg(test)]
 pub(super) fn ycc_to_rgb(y: u8, cb: u8, cr: u8) -> [u8; 3] {
     const ONE_HALF: i32 = 1 << 15;
     let (y, cb, cr) = (y as i32, cb as i32 - 128, cr as i32 - 128);
@@ -783,4 +882,23 @@ pub fn decode(data: &[u8]) -> Result<Image> {
     let mut d = Decoder::new(data)?;
     d.run(false)?;
     d.image()
+}
+
+/// [`decode`] followed by [`Image::write_to`]`(out, pitch, width, height, order)`, with the same pixels and checks,
+/// but straight into `out`: no decoded image in between and no per-pixel lookups of it.
+pub fn decode_to(data: &[u8], out: &mut [u8], pitch: usize, width: usize, height: usize, order: PixelOrder) -> Result<()> {
+    let mut d = Decoder::new(data)?;
+    d.run(false)?;
+    let planes = d.planes()?;
+    let frame = d.frame.as_ref().ok_or(Error::Format("no frame"))?;
+    let bpp = order.bytes();
+    let (w, h) = (width.min(frame.width), height.min(frame.height));
+    if w == 0 || h == 0 {
+        return Ok(());
+    }
+    if pitch < w * bpp || out.len() < pitch * (h - 1) + w * bpp {
+        return Err(Error::BadInput("pixel buffer too small"));
+    }
+    d.write(&planes, out, pitch, w, h, order);
+    Ok(())
 }

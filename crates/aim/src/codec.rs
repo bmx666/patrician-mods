@@ -394,10 +394,9 @@ unsafe fn jpg_read(p: &mut Pair, data: Data) -> bool {
     if !alloc_src(p, h.width, h.height, format) {
         return false;
     }
-    let Ok(image) = jpeg::decode(data.slice()) else { return false };
     let (w, rows, pitch) = (p[W] as usize, p[H] as i32, p[PITCH] as i32);
     let out = bytes_mut(p[PIX], pitch.wrapping_mul(rows));
-    if image.write_to(out, pitch as usize, w, rows as usize, order).is_err() {
+    if jpeg::decode_to(data.slice(), out, pitch as usize, w, rows as usize, order).is_err() {
         return false;
     }
     finish(p)
@@ -846,9 +845,8 @@ unsafe fn layer_jpeg(r: &mut Reader, q: &mut Pair, flags: u32, kind: u32) -> Opt
     if q[PIX] == 0 {
         return Some(false);
     }
-    let Ok(image) = jpeg::decode(stream.slice()) else { return Some(false) };
     let out = bytes_mut(q[PIX], total);
-    if image.write_to(out, q[PITCH] as usize, q[W] as usize, q[H] as usize, PixelOrder::Rgba).is_err() {
+    if jpeg::decode_to(stream.slice(), out, q[PITCH] as usize, q[W] as usize, q[H] as usize, PixelOrder::Rgba).is_err() {
         return Some(false);
     }
     let options = rb(h + 5);
