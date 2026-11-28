@@ -74,7 +74,29 @@ pub extern "C" fn start() -> u32 {
         Ok((s, n)) => log::write(TAG, &format!("menu: on (main menu language selector, {s}, {n} patches)")),
         Err(e) => log::write(TAG, &format!("menu: skipped, {e}")),
     }
+    if base == Base::P3 {
+        let mut plan = Plan::new();
+        match menu_width(&mut plan).and_then(|()| plan.commit()) {
+            Ok(n) => log::write(TAG, &format!("menu_width: on (main menu hover and redraw up to x=527, {n} patches)")),
+            Err(e) => log::write(TAG, &format!("menu_width: skipped, {e}")),
+        }
+    }
     0
+}
+
+/// P3 main menu: the right edge of the menu items is 1ABh (427, English labels; P2 has 20Fh = 527). Translated
+/// hover sprites reach x=501: beyond 427 the mouse handler 42F9B0 does not look into `hmenu_colormap.bmp` (no
+/// hover) and the redraw rect {0, BAh, 1ABh, h} of the handler and of the fade-out in the update 42F4F0 leaves the
+/// sprite end lit. Both set to 527 as in P2.
+fn menu_width(plan: &mut Plan) -> Result<(), String> {
+    // mouse handler: `mov edx,1ABh` (hit test x < edx, redraw right = edx)
+    plan.patch(0x42f9b7, &[0xba, 0xab, 0x01, 0x00, 0x00], &[0xba, 0x0f, 0x02, 0x00, 0x00])?;
+    // update, fade-out redraw: `mov dword [esp+10h],1ABh` (right)
+    plan.patch(
+        0x42f553,
+        &[0xc7, 0x44, 0x24, 0x10, 0xab, 0x01, 0x00, 0x00],
+        &[0xc7, 0x44, 0x24, 0x10, 0x0f, 0x02, 0x00, 0x00],
+    )
 }
 
 /// Grammar hooks of the translations, each committed on its own. Returns whether the plural hooks are on.
