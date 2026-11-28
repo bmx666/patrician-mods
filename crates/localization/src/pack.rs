@@ -42,9 +42,9 @@ impl Pack {
         self.loose.iter().map(String::as_str)
     }
 
-    /// Keys of the archive with their entry names.
-    pub fn packed(&self) -> impl Iterator<Item = (&str, &[u8])> {
-        self.entries.iter().map(|(k, e)| (k.as_str(), e.name.as_slice()))
+    /// Keys of the archive with their entries.
+    pub fn packed(&self) -> impl Iterator<Item = (&str, &cpr::Entry)> {
+        self.entries.iter().map(|(k, e)| (k.as_str(), e))
     }
 
     /// The archive, when it has entries of the running game.

@@ -11,9 +11,9 @@
 //! - Whole files in memory: `arc_CreateMemMapped` / `arc_ReleaseMemMapped`. An archive entry is served in place
 //!   (read-only); a file on disk is copied into a buffer of its own, shared by every open of the same name and freed
 //!   with the last release. The handle is the address of a name, as in the original.
-//! - LZ entries ([`cpr::LZ`], type 2 of the original): a stream decodes the chunk it reads from ([`cpr::LZ_CHUNK`]
-//!   bytes) and keeps that one only, as the original's. A mapping is decoded whole and held until
-//!   `arc_ReleaseMemMapped`, shared by every mapping of the entry.
+//! - LZ entries ([`cpr::LZ`], type 2 of the original): read as streams only, as by the original: a stream decodes
+//!   the chunk it reads from ([`cpr::LZ_CHUNK`] bytes) and keeps that one only; `arc_CreateMemMapped` gives stored
+//!   entries alone (0 for an LZ entry), so the mods behave the same with either `archiver.dll`.
 //!
 //! The archive writer of the original (`cpr_AddFile`, `cpr_CreateArchive`, `cpr_ReOrganize`, `cpr_FindFirstFile`,
 //! ...) was already stubbed out in the shipped builds (`return 0`); so it is here.
@@ -33,7 +33,7 @@ use std::collections::HashMap;
 use std::ffi::CStr;
 use std::ops::Range;
 use std::sync::{Arc, LazyLock, Mutex, RwLock};
-use store::{open_archive, Container, Walk};
+use store::{open_archive, Container, Walk, STORED};
 use sys::Mapping;
 
 /// Open containers by handle (the address of the boxed container).
@@ -42,8 +42,6 @@ static CONTAINERS: LazyLock<RwLock<HashMap<u32, Box<Container>>>> = LazyLock::ne
 static FILES: LazyLock<Mutex<HashMap<u32, Arc<File>>>> = LazyLock::new(Default::default);
 /// Files on disk loaded by `arc_CreateMemMapped`, by folded name.
 static LOADED: LazyLock<Mutex<HashMap<Vec<u8>, Loaded>>> = LazyLock::new(Default::default);
-/// Coded entries mapped by `arc_CreateMemMapped`, by handle (the address of the entry name): contents and count.
-static DECODED: LazyLock<Mutex<HashMap<u32, (Arc<[u8]>, u32)>>> = LazyLock::new(Default::default);
 
 /// Name returned by `arc_FileName`.
 enum Name {
@@ -228,7 +226,7 @@ fn open_entry(c: &Container, name: &[u8]) -> u32 {
     let Some(e) = c.find(name) else {
         return 0;
     };
-    let (data, len) = if c.in_place(e) {
+    let (data, len) = if e.kind == STORED {
         (Data::InPlace(e.offset), e.size)
     } else if e.kind == cpr::LZ {
         match cpr::lz_chunks(c.raw(e)) {
@@ -239,36 +237,6 @@ fn open_entry(c: &Container, name: &[u8]) -> u32 {
         return 0;
     };
     register(File::new(c.archives[e.archive].clone(), data, len, Name::InArchive(e.name)))
-}
-
-/// Mapping of a coded entry: its handle (the address of its name), 0 when it cannot be decoded.
-unsafe fn map_decoded(c: &Container, e: &store::Entry, ptr: *mut u32, len: *mut u32) -> u32 {
-    let h = c.name_of(e) as u32;
-    let mut all = lock(&DECODED);
-    if let Some((d, refs)) = all.get_mut(&h) {
-        *refs += 1;
-        put(ptr, len, d.as_ptr() as u32, d.len() as u32);
-        return h;
-    }
-    let Some(d) = c.decoded(e) else {
-        return 0;
-    };
-    put(ptr, len, d.as_ptr() as u32, d.len() as u32);
-    all.insert(h, (d, 1));
-    h
-}
-
-/// Release of a [`map_decoded`] handle; false when it is not one.
-fn unmap_decoded(h: u32) -> bool {
-    let mut all = lock(&DECODED);
-    let Some((_, refs)) = all.get_mut(&h) else {
-        return false;
-    };
-    *refs -= 1;
-    if *refs == 0 {
-        all.remove(&h);
-    }
-    true
 }
 
 unsafe fn create_file(container: u32, name: *const u8) -> u32 {
@@ -370,15 +338,9 @@ unsafe fn mem_mapped(container: u32, name: *const u8, ptr: *mut u32, len: *mut u
             return h;
         }
     }
-    if let Some(e) = c.find(bytes(name)) {
-        if c.in_place(e) {
-            put(ptr, len, c.archives[e.archive].at(e.offset) as u32, e.size);
-            return c.name_of(e) as u32;
-        }
-        let h = map_decoded(c, e, ptr, len);
-        if h != 0 {
-            return h;
-        }
+    if let Some(e) = c.find(bytes(name)).filter(|e| e.kind == STORED) {
+        put(ptr, len, c.archives[e.archive].at(e.offset) as u32, e.size);
+        return c.name_of(e) as u32;
     }
     if c.flags & 4 != 0 {
         return load_disk(name, ptr, len);
@@ -456,18 +418,8 @@ pub unsafe extern "C" fn arc_CreateContainer(path: *const u8) -> u32 {
 
 #[no_mangle]
 pub unsafe extern "C" fn arc_ReleaseContainer(container: u32) {
-    if container == 0 {
-        return;
-    }
-    let Some(c) = CONTAINERS.write().unwrap_or_else(|e| e.into_inner()).remove(&container) else {
-        return;
-    };
-    // Mappings of its coded entries not released: forgotten, so that a later archive at the same address does not
-    // find them.
-    let mut decoded = lock(&DECODED);
-    for m in &c.archives {
-        let (start, end) = (m.at(0) as u32, m.at(0) as u32 + m.len());
-        decoded.retain(|&h, _| h < start || h >= end);
+    if container != 0 {
+        CONTAINERS.write().unwrap_or_else(|e| e.into_inner()).remove(&container);
     }
 }
 
@@ -495,8 +447,6 @@ pub unsafe extern "C" fn arc_ReleaseMemMapped(container: u32, handle: u32) -> u3
     if container == 0 {
         return unload_disk(handle);
     }
-    // The answer stays the one of a stored entry.
-    unmap_decoded(handle);
     let flags = match containers().get(&container) {
         Some(c) => c.flags,
         None => return 0,

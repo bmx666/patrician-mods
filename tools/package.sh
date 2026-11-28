@@ -1,10 +1,10 @@
 #!/bin/sh
 # Builds every artifact (i686 Windows) and packs dist/patrician-mods-<version>.zip:
 #   winmm.dll, patrician-launcher.exe, mods/qol.dll, mods/localization.dll, mods/nosmc.dll, mods/settings.ini,
-#   mods/localization/<lang>.cpr (dist-template/mods/localization/<lang>/ packed by cprtool, both games,
+#   mods/localization/<lang>.cpr (dist-template/mods/localization/<lang>/ packed by cprtool --lz, both games,
 #   tutorial voice folders <p2|p3>/musik/ and hidden files left out),
-#   mods/qol.cpr (widescreen pictures dist-template/mods/qol/<p2|p3>/images/wide/ packed by cprtool, hidden files left
-#   out; skipped when the folder is missing: qol.dll then makes them at run time),
+#   mods/qol.cpr (widescreen pictures dist-template/mods/qol/<p2|p3>/images/wide/ packed by cprtool --lz, hidden files
+#   left out; skipped when the folder is missing: qol.dll then makes them at run time),
 #   Win32/Mp3dec.asi, Win32/Aacdec.asi, optional/AIM.dll, optional/archiver.dll, licenses/, LICENSE, README.md
 # Requires: Rust (target i686-pc-windows-gnu + the host target for cprtool), zig, cargo-zigbuild, zip.
 set -eu
@@ -29,10 +29,10 @@ cp dist-template/mods/settings.ini "$STAGE/mods/"
 mkdir -p "$STAGE/mods/localization"
 for dir in dist-template/mods/localization/*/; do
   lang=$(basename "$dir")
-  "$CPRTOOL" pack "$STAGE/mods/localization/$lang.cpr" "$dir" --skip p2/musik --skip p3/musik
+  "$CPRTOOL" pack "$STAGE/mods/localization/$lang.cpr" "$dir" --skip p2/musik --skip p3/musik --lz
 done
 if [ -d dist-template/mods/qol ]; then
-  "$CPRTOOL" pack "$STAGE/mods/qol.cpr" dist-template/mods/qol
+  "$CPRTOOL" pack "$STAGE/mods/qol.cpr" dist-template/mods/qol --lz
 fi
 find "$STAGE" -name .DS_Store -delete
 # Miles codecs: both games load Win32\*.asi (AIL_set_redist_directory "./win32")

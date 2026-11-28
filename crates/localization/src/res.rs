@@ -10,7 +10,9 @@
 //! folder (container NULL = file on disk) or from the archive: `localization.dll` opens it as a container of its own
 //! (`arc_CreateContainerEx(path, 0)` = archives only, no disk, + `arc_AppendArchive`) and asks it for the entry
 //! `<p2|p3>\<name>`. Anything else, or a failed open, goes to the original call. Both are indexed once at start; a
-//! file added later is not seen.
+//! file added later is not seen. `archiver.dll` reads LZ entries (`cprtool pack --lz`, its own type 2) only as a
+//! stream: `arc_CreateFile` / `cpr_OpenFile` get them from the archive, `arc_CreateMemMapped` gets them mapped from
+//! that stream (`pcore::archiver::map_stream`, freed in the `arc_ReleaseMemMapped` detour); nothing is decoded here.
 use crate::pack::Pack;
 use pcore::ffi::*;
 use pcore::game::Base;
@@ -34,18 +36,23 @@ struct Index {
     loose: HashSet<String>,
     /// Keys of the archive -> entry name (`<p2|p3>\...`) in [`CONTAINER`].
     packed: HashMap<String, Vec<u8>>,
+    /// Keys of the LZ entries of `packed`, which the archiver opens only as a stream.
+    lz: HashSet<String>,
 }
 
 /// Where a language file is opened from; the path or entry name is in the buffer of [`redirect`].
 enum Src {
     Disk,
     Archive,
+    /// An LZ entry of the archive, which `archiver.dll` does not map ([`mem_mapped`]).
+    Stream,
 }
 
 static INDEX: RwLock<Option<Index>> = RwLock::new(None);
 
 static CREATE_FILE: AtomicU32 = AtomicU32::new(0);
 static MEM_MAPPED: AtomicU32 = AtomicU32::new(0);
+static RELEASE_MAPPED: AtomicU32 = AtomicU32::new(0);
 static CPR_OPEN: AtomicU32 = AtomicU32::new(0);
 /// Archiver container of the language archive.
 static CONTAINER: AtomicU32 = AtomicU32::new(0);
@@ -76,11 +83,21 @@ pub fn install(lang: &str, base: Base, pack: &Pack) -> Result<String, String> {
     let mut dir = game.clone();
     dir.extend_from_slice(format!("mods\\localization\\{lang}\\{}\\", base.dir()).as_bytes());
     let loose: HashSet<String> = pack.loose().map(str::to_string).collect();
-    let mut packed: HashMap<String, Vec<u8>> = pack.packed().map(|(k, n)| (k.to_string(), n.to_vec())).collect();
+    let mut packed = HashMap::new();
+    let mut lz = HashSet::new();
+    for (k, e) in pack.packed() {
+        packed.insert(k.to_string(), e.name.clone());
+        if e.kind == cpr::LZ {
+            lz.insert(k.to_string());
+        }
+    }
     let mut archive = match &pack.error {
         Some(e) => format!(", archive skipped ({e})"),
         None => String::new(),
     };
+    if !lz.is_empty() {
+        archive += &format!(", {} LZ file(s) read as archiver streams", lz.len());
+    }
     if pack.archive().is_some() {
         let mut path = game;
         path.extend_from_slice(format!("mods\\localization\\{lang}.cpr\0").as_bytes());
@@ -88,17 +105,24 @@ pub fn install(lang: &str, base: Base, pack: &Pack) -> Result<String, String> {
             Ok(c) => CONTAINER.store(c, Ordering::Relaxed),
             Err(e) => {
                 packed.clear();
+                lz.clear();
                 archive = format!(", archive skipped ({e})");
             }
         }
     }
     let (n_loose, n_packed) = (loose.len(), packed.len());
-    *INDEX.write().map_err(|_| "index lock")? = Some(Index { dir, loose, packed });
+    let streams = !lz.is_empty();
+    *INDEX.write().map_err(|_| "index lock")? = Some(Index { dir, loose, packed, lz });
     let mut p = Plan::new();
     let t = p.detour(export("arc_CreateFile")?, &PROLOGUE, create_file as *const () as usize as u32)?;
     CREATE_FILE.store(t, Ordering::Relaxed);
     let t = p.detour(export("arc_CreateMemMapped")?, &PROLOGUE, mem_mapped as *const () as usize as u32)?;
     MEM_MAPPED.store(t, Ordering::Relaxed);
+    if streams {
+        let release = export("arc_ReleaseMemMapped")?;
+        let t = p.detour(release, &pcore::archiver::RELEASE_PROLOGUE, release_mapped as *const () as usize as u32)?;
+        RELEASE_MAPPED.store(t, Ordering::Relaxed);
+    }
     let cpr = export("cpr_OpenFile")?;
     let cpr_own = p.check(cpr, &PROLOGUE_CPR).is_ok();
     if cpr_own {
@@ -176,17 +200,16 @@ unsafe fn redirect(name: *const u8, out: &mut [u8; MAX_PATH]) -> Option<Src> {
     if ix.loose.contains(key) && put(out, &[ix.dir.as_slice(), raw.as_slice()]) {
         return Some(Src::Disk);
     }
-    match ix.packed.get(key) {
-        Some(entry) if put(out, &[entry.as_slice()]) => Some(Src::Archive),
-        _ => None,
-    }
+    let entry = ix.packed.get(key)?;
+    let src = if ix.lz.contains(key) { Src::Stream } else { Src::Archive };
+    put(out, &[entry.as_slice()]).then_some(src)
 }
 
 /// Container to pass for a redirected `src`.
 fn container(src: Src) -> u32 {
     match src {
         Src::Disk => 0,
-        Src::Archive => CONTAINER.load(Ordering::Relaxed),
+        Src::Archive | Src::Stream => CONTAINER.load(Ordering::Relaxed),
     }
 }
 
@@ -206,12 +229,28 @@ unsafe extern "C" fn mem_mapped(container: u32, name: *const u8, ptr: *mut u32, 
     let orig: MemMapped = core::mem::transmute(MEM_MAPPED.load(Ordering::Relaxed) as usize);
     let mut path = [0u8; MAX_PATH];
     if let Some(src) = redirect(name, &mut path) {
-        let m = orig(self::container(src), path.as_ptr(), ptr, len);
+        let m = match src {
+            Src::Stream => {
+                let create: CreateFile = core::mem::transmute(CREATE_FILE.load(Ordering::Relaxed) as usize);
+                pcore::archiver::map_stream(create, CONTAINER.load(Ordering::Relaxed), path.as_ptr(), ptr, len)
+            }
+            src => orig(self::container(src), path.as_ptr(), ptr, len),
+        };
         if m != 0 {
             return m;
         }
     }
     orig(container, name, ptr, len)
+}
+
+/// `arc_ReleaseMemMapped` (the archive has LZ entries): frees a mapping of [`mem_mapped`] made from a
+/// stream, passes any other on.
+unsafe extern "C" fn release_mapped(container: u32, handle: u32) -> u32 {
+    if pcore::archiver::unmap_stream(handle) {
+        return 1;
+    }
+    let orig: pcore::archiver::ReleaseMemMapped = core::mem::transmute(RELEASE_MAPPED.load(Ordering::Relaxed) as usize);
+    orig(container, handle)
 }
 
 unsafe extern "C" fn cpr_open(name: *const u8, container: u32) -> u32 {

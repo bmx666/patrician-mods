@@ -102,7 +102,7 @@ lang=en         ; two-letter ISO 639-1 code; missing = en
 
 The files of a language replace the game files of the same name and relative path, for every file the game reads from its archives (pictures, ini, scripts, fonts). They come in one archive per language, `mods\localization\<lang>.cpr`, which holds both games: entries `p2\...` for Patrician II and `p3\...` for Patrician III; each game reads only its own entries. Example: the entry `p2\scripts\buttons.ini` of `mods\localization\ru.cpr` replaces `scripts\buttons.ini` of Patrician II. A loose file in `mods\localization\<lang>\<game>\` (`<game>` = `p2` or `p3`) wins over the archive entry of the same name, e.g. `mods\localization\ru\p2\scripts\buttons.ini`; the tutorial voice-over lives there too. Names are not case-sensitive. The archive and the folder are read once when the game starts. To get the original game back, delete the `mods` folder.
 
-`cprtool` (built from `crates/cprtool`) unpacks and packs the archives: `cprtool unpack ru.cpr ru` writes `ru\p2\...` and `ru\p3\...`; `cprtool pack ru.cpr ru --skip p2/musik --skip p3/musik` packs the folder again (names in lower case, equal files stored once, voice-over left out).
+`cprtool` (built from `crates/cprtool`) unpacks and packs the archives: `cprtool unpack ru.cpr ru` writes `ru\p2\...` and `ru\p3\...`; `cprtool pack ru.cpr ru --skip p2/musik --skip p3/musik` packs the folder again (names in lower case, equal files stored once, voice-over left out). With `--lz` every file that gets smaller is compressed with the LZ coder of the game's original tools (entry type 2, which the game's own `archiver.dll` reads); `cprtool unpack` decompresses such entries. `tools/package.sh` packs the language archives and `mods\qol.cpr` with `--lz`. The game's `archiver.dll` reads these entries only as streams; when the game or the renderer asks for one whole in memory, `localization.dll` and `qol.dll` read it through that stream into memory of their own, so nothing is unpacked to disk.
 
 The main menu has a language selector at the top left: `<` / `>` step through the flags of `en` and every language in `mods\localization\` (archive or folder) that has files of the running game (GB, DE, DK, NO, SE, FI, EE, LV, LT, RU; a language without a known flag is listed in the log only), the check button below the flag writes `lang` to `mods\settings.ini` and restarts the game (grey = the running language). After `patrician-launcher.exe` the game restarts through the launcher.
 
@@ -144,7 +144,7 @@ The fast-forward map of larger screen sizes of the [patrician-ddraw](https://git
 
 ## Archive reader (`optional\archiver.dll`)
 
-A replacement of the game's `archiver.dll`, written in Rust: the same 41 exports and results, for both games. Every game resource is read through it: the archives `p2arch*.cpr`, the language archives and `mods\qol.cpr`, and files on disk. Archives are mapped into memory and served in place, as by the original; names are looked up in a hash table, and the Patrician II name lookup bug is not there, so `mods\loader.log` shows `archiver_names: not needed`. The mods work with it unchanged. Not read, as no archive of either game uses them: compressed entries and the older `BAUM` archive format. The archive writer functions were already disabled in the original and fail here too. To test it, back up the game's `archiver.dll` (`Archiver.dll` in Patrician II) and copy `optional\archiver.dll` over it; to go back, restore the backup.
+A replacement of the game's `archiver.dll`, written in Rust: the same 41 exports and results, for both games. Every game resource is read through it: the archives `p2arch*.cpr`, the language archives and `mods\qol.cpr`, and files on disk. Archives are mapped into memory and served in place, as by the original; names are looked up in a hash table, and the Patrician II name lookup bug is not there, so `mods\loader.log` shows `archiver_names: not needed`. The mods work with it unchanged. Compressed entries of type 2 (`cprtool pack --lz`) are read as by the original: as streams, decoded chunk by chunk while read, and not whole in memory. Not read, as no archive of either game uses it: the older `BAUM` archive format. The archive writer functions were already disabled in the original and fail here too. To test it, back up the game's `archiver.dll` (`Archiver.dll` in Patrician II) and copy `optional\archiver.dll` over it; to go back, restore the backup.
 
 ## Settings (`mods\settings.ini`)
 
@@ -194,12 +194,12 @@ sh tools/package.sh          # dist/patrician-mods-<version>.zip
 | `crates/launcher` | `patrician-launcher.exe` |
 | `crates/qol` | `qol.dll` |
 | `crates/localization` | `localization.dll` |
-| `crates/cpr` | shared: Ascaron archive V0.9 (`.cpr`) reader and writer |
-| `crates/cprtool` | `cprtool`: packs / unpacks the language archives (host tool, run by `tools/package.sh`) |
+| `crates/cpr` | shared: Ascaron archive V0.9 (`.cpr`) reader and writer, LZ entries of the original |
+| `crates/cprtool` | `cprtool`: packs / unpacks the language archives and `mods\qol.cpr` (host tool, run by `tools/package.sh`) |
 | `crates/nosmc` | `nosmc.dll` (x86 decoder: [iced-x86](https://github.com/icedland/iced), MIT) |
 | `crates/aim` | `aim.dll` → `optional\AIM.dll` |
 | `crates/archiver` | `archiver.dll` → `optional\archiver.dll` |
-| `crates/aimcodec` | shared: JPEG, PNG, AIM LZ, DXT and scaling of `aim.dll`, portable (`cargo test -p aimcodec --target <host>`) |
+| `crates/aimcodec` | shared: JPEG, PNG, AIM LZ, DXT and scaling of `aim.dll`, LZ of `cpr`, portable (`cargo test -p aimcodec --target <host>`) |
 | `crates/asi` | shared: Miles ASI codec registration and streaming |
 | `crates/asi-mp3` | `mp3dec.dll` → `Win32\Mp3dec.asi` (minimp3, C, CC0) |
 | `crates/asi-aac` | `aacdec.dll` → `Win32\Aacdec.asi` (FAAD3, C, LGPL-2.1-or-later) |

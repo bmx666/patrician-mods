@@ -11,7 +11,10 @@
 //! body (original P3 build; in P2 and the replacement `archiver.dll` it calls `arc_CreateFile`); chained after `localization.dll`, which loads first by name. A picture of the
 //! layout found in the archive `mods\qol.cpr` (entries `<p2|p3>\images\wide\...`, made by `cprtool pack` from
 //! `dist-template/mods/qol/`, indexed once at start) is opened from it: a container of its own
-//! (`arc_CreateContainerEx(path, 0)` + `arc_AppendArchive`), as in `localization.dll`. Otherwise the first request
+//! (`arc_CreateContainerEx(path, 0)` + `arc_AppendArchive`), as in `localization.dll`. `archiver.dll` reads an LZ
+//! entry (`cprtool pack --lz`, its own type 2) only as a stream: streams get it from the archive,
+//! `arc_CreateMemMapped` gets it mapped from that stream (`pcore::archiver::map_stream`, freed in the
+//! `arc_ReleaseMemMapped` detour); nothing is decoded here. Otherwise the first request
 //! of one of these names in a run reads the base file through the previous entry of the same kind (so a language
 //! file of `localization.dll` is the base), writes the result to `mods\cache\qol\wide\<name>` and opens that file
 //! (container NULL = file on disk); later requests open it directly. A picture already in `mods\cache\qol\wide\` from
@@ -36,6 +39,7 @@ const MAX_PATH: usize = 260;
 
 static CREATE_FILE: AtomicU32 = AtomicU32::new(0);
 static MEM_MAPPED: AtomicU32 = AtomicU32::new(0);
+static RELEASE_MAPPED: AtomicU32 = AtomicU32::new(0);
 static CPR_OPEN: AtomicU32 = AtomicU32::new(0);
 static FILE_LENGTH: AtomicU32 = AtomicU32::new(0);
 static READ: AtomicU32 = AtomicU32::new(0);
@@ -61,6 +65,8 @@ struct Cache {
     container: u32,
     /// Lower-case relative name (`images\wide\...`) -> NUL-terminated entry name in [`Cache::container`].
     packed: HashMap<Vec<u8>, Vec<u8>>,
+    /// Keys of the LZ entries of `packed`, which the archiver opens only as a stream.
+    lz: HashSet<Vec<u8>>,
 }
 
 static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
@@ -105,10 +111,12 @@ pub fn install(p: &mut Plan, base: Base) -> Result<(), String> {
         CPR_OPEN.store(t, Ordering::Relaxed);
     }
     let archive = mods.join("qol.cpr");
-    let (container, packed) = if archive.is_file() {
+    let (container, entries) = if archive.is_file() {
         match packed(&archive, base).and_then(|e| Ok((open_container(&archive_ansi, &export)?, e))) {
             Ok((c, e)) => {
-                log::write("qol", &format!("widescreen: {} pictures in qol.cpr", e.len()));
+                let lz = e.values().filter(|e| e.kind == cpr::LZ).count();
+                let note = if lz > 0 { format!(", {lz} LZ (archiver streams)") } else { String::new() };
+                log::write("qol", &format!("widescreen: {} pictures in qol.cpr{note}", e.len()));
                 (c, e)
             }
             Err(e) => {
@@ -119,12 +127,27 @@ pub fn install(p: &mut Plan, base: Base) -> Result<(), String> {
     } else {
         (0, HashMap::new())
     };
-    *CACHE.lock().map_err(|_| "cache lock")? = Some(Cache { dir_ansi, dir, made: HashMap::new(), container, packed });
+    let lz: HashSet<Vec<u8>> = entries.iter().filter(|(_, e)| e.kind == cpr::LZ).map(|(k, _)| k.clone()).collect();
+    if !lz.is_empty() {
+        let release = export("arc_ReleaseMemMapped")?;
+        let t = p.detour(release, &pcore::archiver::RELEASE_PROLOGUE, release_mapped as *const () as usize as u32)?;
+        RELEASE_MAPPED.store(t, Ordering::Relaxed);
+    }
+    let packed = entries
+        .into_iter()
+        .map(|(k, e)| {
+            let mut entry = e.name;
+            entry.push(0);
+            (k, entry)
+        })
+        .collect();
+    *CACHE.lock().map_err(|_| "cache lock")? =
+        Some(Cache { dir_ansi, dir, made: HashMap::new(), container, packed, lz });
     Ok(())
 }
 
-/// Pictures of `base` in the archive at `path`: key (`images\wide\...`, lower case) -> NUL-terminated entry name.
-fn packed(path: &std::path::Path, base: Base) -> Result<HashMap<Vec<u8>, Vec<u8>>, String> {
+/// Pictures of `base` in the archive at `path`: key (`images\wide\...`, lower case) -> entry.
+fn packed(path: &std::path::Path, base: Base) -> Result<HashMap<Vec<u8>, cpr::Entry>, String> {
     let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let prefix = format!("{}\\", base.dir()).into_bytes();
     let mut out = HashMap::new();
@@ -134,9 +157,7 @@ fn packed(path: &std::path::Path, base: Base) -> Result<HashMap<Vec<u8>, Vec<u8>
             continue;
         };
         if name.len() < MAX_PATH {
-            let mut entry = e.name.clone();
-            entry.push(0);
-            out.insert(key.to_vec(), entry);
+            out.insert(key.to_vec(), e);
         }
     }
     if out.is_empty() {
@@ -175,7 +196,7 @@ enum Via {
 
 unsafe extern "C" fn cpr_open(name: *const u8, container: u32) -> u32 {
     let orig: CprOpen = core::mem::transmute(CPR_OPEN.load(Ordering::Relaxed) as usize);
-    if let Some((c, path)) = file_for(Via::Cpr(container), name) {
+    if let Some((c, path, _)) = file_for(Via::Cpr(container), name) {
         let f = orig(path.as_ptr(), c);
         if f != 0 {
             return f;
@@ -186,7 +207,7 @@ unsafe extern "C" fn cpr_open(name: *const u8, container: u32) -> u32 {
 
 unsafe extern "C" fn create_file(container: u32, name: *const u8) -> u32 {
     let orig: CreateFile = core::mem::transmute(CREATE_FILE.load(Ordering::Relaxed) as usize);
-    if let Some((c, path)) = file_for(Via::Arc(container), name) {
+    if let Some((c, path, _)) = file_for(Via::Arc(container), name) {
         let f = orig(c, path.as_ptr());
         if f != 0 {
             return f;
@@ -197,13 +218,28 @@ unsafe extern "C" fn create_file(container: u32, name: *const u8) -> u32 {
 
 unsafe extern "C" fn mem_mapped(container: u32, name: *const u8, ptr: *mut u32, len: *mut u32) -> u32 {
     let orig: MemMapped = core::mem::transmute(MEM_MAPPED.load(Ordering::Relaxed) as usize);
-    if let Some((c, path)) = file_for(Via::Arc(container), name) {
-        let m = orig(c, path.as_ptr(), ptr, len);
+    if let Some((c, path, stream)) = file_for(Via::Arc(container), name) {
+        let m = if stream {
+            let create: CreateFile = core::mem::transmute(CREATE_FILE.load(Ordering::Relaxed) as usize);
+            pcore::archiver::map_stream(create, c, path.as_ptr(), ptr, len)
+        } else {
+            orig(c, path.as_ptr(), ptr, len)
+        };
         if m != 0 {
             return m;
         }
     }
     orig(container, name, ptr, len)
+}
+
+/// `arc_ReleaseMemMapped` (LZ entries in `mods\qol.cpr`): frees a mapping of [`mem_mapped`] made from a stream,
+/// passes any other on.
+unsafe extern "C" fn release_mapped(container: u32, handle: u32) -> u32 {
+    if pcore::archiver::unmap_stream(handle) {
+        return 1;
+    }
+    let orig: pcore::archiver::ReleaseMemMapped = core::mem::transmute(RELEASE_MAPPED.load(Ordering::Relaxed) as usize);
+    orig(container, handle)
 }
 
 enum Kind {
@@ -258,17 +294,18 @@ fn kind(key: &[u8], l: &Layout) -> Option<Kind> {
 }
 
 /// Container and NUL-terminated name to open for `name`: the entry of `mods\qol.cpr`, else the made file
-/// (container 0), made on the first request.
-unsafe fn file_for(via: Via, name: *const u8) -> Option<(u32, Vec<u8>)> {
+/// (container 0), made on the first request. The flag: an LZ entry, which the archiver opens only as a stream, to be
+/// mapped by `pcore::archiver::map_stream`.
+unsafe fn file_for(via: Via, name: *const u8) -> Option<(u32, Vec<u8>, bool)> {
     let key = key_of(name)?;
     let l = current_layout();
     let k = kind(&key, l)?;
     let mut guard = CACHE.lock().ok()?;
     let cache = guard.as_mut()?;
     if let Some(entry) = cache.packed.get(&key) {
-        return Some((cache.container, entry.clone()));
+        return Some((cache.container, entry.clone(), cache.lz.contains(&key)));
     }
-    let disk = |p: Option<Vec<u8>>| p.map(|p| (0, p));
+    let disk = |p: Option<Vec<u8>>| p.map(|p| (0, p, false));
     if let Some(done) = cache.made.get(&key) {
         return disk(done.clone());
     }

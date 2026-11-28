@@ -12,9 +12,16 @@
 //! entry), so all hashes are built with the fixed function. The Patrician III `archiver.dll` indexes the table with
 //! zero-extended bytes and needs no fix. The replacement `archiver.dll` (`crates/archiver`, export
 //! `patrician_mods_archiver`) folds names with [`table`] itself and is left alone.
+//!
+//! LZ entries (`cpr::LZ`, type 2) are read by the original `archiver.dll` (and by the replacement, which does the
+//! same) only as a stream (`arc_CreateFile`, decoded chunk by chunk); `arc_CreateMemMapped` gives stored entries
+//! alone. [`map_stream`] maps such an entry for a mod from that stream (held until [`unmap_stream`], which the mod
+//! calls from its `arc_ReleaseMemMapped` detour), so that nothing is decoded by the mod or written to a cache folder.
 use crate::ffi::*;
 use crate::game::Base;
 use crate::mem::{bytes, rd32, write};
+use std::collections::HashMap;
+use std::sync::Mutex;
 
 /// Sign-extending index load: RVA and original bytes (`0f be` + operands).
 struct Site {
@@ -98,4 +105,76 @@ pub fn fix_names(base: Base) -> Result<&'static str, String> {
         }
     }
     Ok("on (unsigned name bytes, CP1252 / OEM umlauts folded)")
+}
+
+/// `arc_CreateFile(container, name)`.
+pub type CreateFile = unsafe extern "C" fn(u32, *const u8) -> u32;
+/// `arc_ReleaseMemMapped(container, handle)`.
+pub type ReleaseMemMapped = unsafe extern "C" fn(u32, u32) -> u32;
+type FileLength = unsafe extern "C" fn(u32) -> i32;
+type Read = unsafe extern "C" fn(u32, *mut u8, i32) -> i32;
+type ReleaseFile = unsafe extern "C" fn(u32);
+
+/// Prologue of `arc_ReleaseMemMapped` of the original P2 and P3 builds (`push esi; mov esi,[esp+8]`), as the one of
+/// `arc_CreateFile` / `arc_CreateMemMapped`.
+pub const RELEASE_PROLOGUE: [u8; 5] = [0x56, 0x8b, 0x74, 0x24, 0x08];
+
+/// Contents mapped by [`map_stream`], by handle (the address of the buffer).
+static MAPS: Mutex<Option<HashMap<u32, Box<[u8]>>>> = Mutex::new(None);
+
+fn export(name: &[u8]) -> usize {
+    let module = unsafe { GetModuleHandleW(crate::wide("archiver.dll".as_ref()).as_ptr()) };
+    if module.is_null() {
+        return 0;
+    }
+    unsafe { GetProcAddress(module, name.as_ptr()) as usize }
+}
+
+/// The entry `name` of `container` mapped from its stream: opened with `create` (the `arc_CreateFile` past the
+/// mod's own detour) and read whole through the archiver into a buffer of the mod, 16-byte aligned as the
+/// original's. Returns the handle for [`unmap_stream`] and sets `ptr` / `len` (when given); 0 when it cannot be
+/// opened or read (`ptr` / `len` left unchanged).
+pub unsafe fn map_stream(create: CreateFile, container: u32, name: *const u8, ptr: *mut u32, len: *mut u32) -> u32 {
+    let (length, read, release) = (export(b"arc_FileLength\0"), export(b"arc_Read\0"), export(b"arc_ReleaseFile\0"));
+    if length == 0 || read == 0 || release == 0 {
+        return 0;
+    }
+    let length: FileLength = core::mem::transmute(length);
+    let read: Read = core::mem::transmute(read);
+    let release: ReleaseFile = core::mem::transmute(release);
+    let f = create(container, name);
+    if f == 0 {
+        return 0;
+    }
+    let n = length(f);
+    let mut buf = vec![0u8; n.max(0) as usize + 16].into_boxed_slice();
+    let at = buf.as_ptr().align_offset(16).min(15);
+    let mut got = 0i32;
+    while got < n {
+        let k = read(f, buf[at + got as usize..].as_mut_ptr(), n - got);
+        if k <= 0 || k > n - got {
+            break;
+        }
+        got += k;
+    }
+    release(f);
+    if n < 0 || got != n {
+        return 0;
+    }
+    let handle = buf.as_ptr() as u32;
+    if !ptr.is_null() {
+        *ptr = buf[at..].as_ptr() as u32;
+    }
+    if !len.is_null() {
+        *len = n as u32;
+    }
+    let mut maps = MAPS.lock().unwrap_or_else(|e| e.into_inner());
+    maps.get_or_insert_with(HashMap::new).insert(handle, buf);
+    handle
+}
+
+/// Frees a [`map_stream`] handle: false when it is not one (then it is the archiver's).
+pub fn unmap_stream(handle: u32) -> bool {
+    let mut maps = MAPS.lock().unwrap_or_else(|e| e.into_inner());
+    maps.as_mut().and_then(|m| m.remove(&handle)).is_some()
 }
