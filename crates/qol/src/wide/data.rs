@@ -2,8 +2,7 @@
 //! - `images\wide\top_<w>.bmp`: top bar left part, w-284 wide (from `HauptscreenA1280.bmp`, planks repeated)
 //! - `images\wide\carv_<h>.bmp`: bottom right carving, 284 x (h-600) (from `HauptscreenE1280.bmp`)
 //! - `images\wide\map_<w>x<h>.bmp`: fast-travel overview map (from the 2400x1800 master `Vollansichtskarte.bmp`,
-//!   resampled in RGB, back to its palette); all sizes of the layout are made at the first request of one of them
-//!   (the game loads them all: they are listed in TEXLIST30000), on all cores, the time logged
+//!   resampled in RGB, back to its palette, on all cores)
 //! - `scripts\textures.ini`: + TEX of them; `scripts\screenGame.ini`: + TEXLIST0 ids, ANIM of the top bars / carvings;
 //!   `scripts\accelMap.ini`: + SCREEN / ANIM of the overview map per preset; `scripts\scrollmaps.ini`: + TEXLIST30000
 //!   ids of the overview maps (only listed textures are loaded)
@@ -15,8 +14,9 @@
 //! (`arc_CreateContainerEx(path, 0)` + `arc_AppendArchive`), as in `localization.dll`. Otherwise the first request
 //! of one of these names in a run reads the base file through the previous entry of the same kind (so a language
 //! file of `localization.dll` is the base), writes the result to `mods\cache\qol\wide\<name>` and opens that file
-//! (container NULL = file on disk); later requests open it directly. Anything else, or a failure, goes to the
-//! previous entry unchanged.
+//! (container NULL = file on disk); later requests open it directly. A picture already in `mods\cache\qol\wide\` from
+//! an earlier run (a BMP of the expected size) is opened as it is. Anything else, or a failure, goes to the previous
+//! entry unchanged. The base pictures are read once per run and kept.
 use super::{current_layout, Layout};
 use pcore::ffi::*;
 use pcore::game::Base;
@@ -25,7 +25,8 @@ use pcore::log;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 /// `push esi; mov esi,[esp+8]`: arc_CreateFile / arc_CreateMemMapped (or a jump of an earlier detour).
 const PROLOGUE: [u8; 5] = [0x56, 0x8b, 0x74, 0x24, 0x08];
@@ -212,7 +213,13 @@ enum Kind {
     ScrollMaps,
     Top(u32),
     Carv(u32),
-    Map,
+    Map(u32, u32),
+}
+
+impl Kind {
+    fn picture(&self) -> bool {
+        matches!(self, Kind::Top(_) | Kind::Carv(_) | Kind::Map(..))
+    }
 }
 
 /// Lower-case relative name with `\` separators (`.\` prefixes dropped); None = absolute or empty.
@@ -247,7 +254,7 @@ fn kind(key: &[u8], l: &Layout) -> Option<Kind> {
     }
     let (w, h) = s.strip_prefix("map_")?.split_once('x')?;
     let m = (w.parse().ok()?, h.parse().ok()?);
-    l.maps.contains(&m).then_some(Kind::Map)
+    l.maps.contains(&m).then_some(Kind::Map(m.0, m.1))
 }
 
 /// Container and NUL-terminated name to open for `name`: the entry of `mods\qol.cpr`, else the made file
@@ -265,25 +272,92 @@ unsafe fn file_for(via: Via, name: *const u8) -> Option<(u32, Vec<u8>)> {
     if let Some(done) = cache.made.get(&key) {
         return disk(done.clone());
     }
-    if let Kind::Map = k {
-        make_maps(cache, via, l);
-        return disk(cache.made.get(&key).cloned().flatten());
-    }
-    let res = make(via, name, &k, l).and_then(|data| cache.store(&key, &data));
+    let res = if !k.picture() {
+        make(via, name, &k, l).and_then(|data| cache.store(&key, &data))
+    } else if let Some(path) = cache.cached(&key, &k) {
+        Ok(path)
+    } else {
+        let start = Instant::now();
+        let res = picture(via, &k).and_then(|b| cache.store(&key, &b.encode()));
+        if res.is_ok() {
+            let ms = start.elapsed().as_millis();
+            log::write("qol", &format!("widescreen: {} made in {ms} ms", String::from_utf8_lossy(&key)));
+        }
+        res
+    };
     let out = done(&key, res);
     cache.made.insert(key, out.clone());
     disk(out)
 }
 
+const TOP_SOURCE: &[u8] = b"images/HauptscreenA1280.bmp\0";
+const CARV_SOURCE: &[u8] = b"images/HauptscreenE1280.bmp\0";
+const MAP_SOURCE: &[u8] = b"images/Vollansichtskarte.bmp\0";
+
+/// Base pictures read in this run (NUL-terminated name, picture).
+static SOURCES: Mutex<Vec<(&'static [u8], Arc<Bmp>)>> = Mutex::new(Vec::new());
+
+/// The base picture `name`, read through the previous archiver entry of `via` on its first use and kept.
+unsafe fn source(via: Via, name: &'static [u8]) -> Result<Arc<Bmp>, String> {
+    let mut s = SOURCES.lock().map_err(|_| "sources lock")?;
+    if let Some((_, b)) = s.iter().find(|(n, _)| *n == name) {
+        return Ok(b.clone());
+    }
+    let b = Arc::new(Bmp::parse(&read(via, name.as_ptr())?)?);
+    s.push((name, b.clone()));
+    Ok(b)
+}
+
+/// The picture of `k`, made from its base picture.
+unsafe fn picture(via: Via, k: &Kind) -> Result<Bmp, String> {
+    match *k {
+        Kind::Top(w) => Ok(top_bar(&*source(via, TOP_SOURCE)?, w - 284)),
+        Kind::Carv(h) => Ok(carving(&*source(via, CARV_SOURCE)?, h - 600)),
+        Kind::Map(w, h) => resample_all(&*source(via, MAP_SOURCE)?, &[(w, h)])?.pop().ok_or_else(|| "no map".into()),
+        _ => Err("not a picture".into()),
+    }
+}
+
 impl Cache {
-    /// `data` written to `mods\cache\qol\wide\<key>`; its NUL-terminated ANSI path.
+    /// `data` written to `mods\cache\qol\wide\<key>` (through a `.tmp` file, so a broken write leaves no picture that
+    /// a later run takes); its NUL-terminated ANSI path.
     fn store(&self, key: &[u8], data: &[u8]) -> Result<Vec<u8>, String> {
-        let rel = String::from_utf8_lossy(key).into_owned();
-        let path = self.dir.join(&rel);
+        let ansi = self.ansi(key)?;
+        let path = self.path(key);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
         }
-        std::fs::write(&path, data).map_err(|e| format!("{}: {e}", path.display()))?;
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, data).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(ansi)
+    }
+
+    /// The picture of `k` made by an earlier run: `mods\cache\qol\wide\<key>`, a whole 8-bit BMP of the size of `k`;
+    /// its NUL-terminated ANSI path.
+    fn cached(&self, key: &[u8], k: &Kind) -> Option<Vec<u8>> {
+        use std::io::Read;
+        let mut f = std::fs::File::open(self.path(key)).ok()?;
+        let mut head = [0u8; 30];
+        f.read_exact(&mut head).ok()?;
+        let u32at = |o: usize| u32::from_le_bytes([head[o], head[o + 1], head[o + 2], head[o + 3]]);
+        let (w, h) = (u32at(18), u32at(22));
+        let size = match *k {
+            Kind::Top(tw) => w == tw - 284,
+            Kind::Carv(ch) => h == ch - 600,
+            Kind::Map(mw, mh) => (w, h) == (mw, mh),
+            _ => false,
+        };
+        let whole = f.metadata().ok()?.len() == u64::from(u32at(2));
+        (head.starts_with(b"BM") && head[28] == 8 && size && whole).then(|| self.ansi(key).ok()).flatten()
+    }
+
+    fn path(&self, key: &[u8]) -> PathBuf {
+        self.dir.join(String::from_utf8_lossy(key).as_ref())
+    }
+
+    /// NUL-terminated ANSI path of `mods\cache\qol\wide\<key>`.
+    fn ansi(&self, key: &[u8]) -> Result<Vec<u8>, String> {
         let mut ansi = self.dir_ansi.clone();
         ansi.extend_from_slice(key);
         if ansi.len() >= MAX_PATH {
@@ -303,51 +377,6 @@ fn done(key: &[u8], res: Result<Vec<u8>, String>) -> Option<Vec<u8>> {
             None
         }
     }
-}
-
-/// Every overview map of the layout not in `mods\qol.cpr`: the master read once, all sizes resampled together, then
-/// encoded and written in parallel; each one entered in the cache (None when it failed).
-unsafe fn make_maps(cache: &mut Cache, via: Via, l: &Layout) {
-    let key = |&(w, h): &(u32, u32)| format!("images\\wide\\map_{w}x{h}.bmp").into_bytes();
-    let sizes: Vec<(u32, u32)> = l.maps.iter().copied().filter(|s| !cache.packed.contains_key(&key(s))).collect();
-    if sizes.is_empty() {
-        return;
-    }
-    let keys: Vec<Vec<u8>> = sizes.iter().map(key).collect();
-    let start = std::time::Instant::now();
-    let maps = read(via, b"images/Vollansichtskarte.bmp\0".as_ptr())
-        .and_then(|b| Bmp::parse(&b))
-        .and_then(|m| resample_all(&m, &sizes));
-    let maps = match maps {
-        Ok(maps) => maps,
-        Err(e) => {
-            for key in keys {
-                let out = done(&key, Err(e.clone()));
-                cache.made.insert(key, out);
-            }
-            return;
-        }
-    };
-    let resampled = start.elapsed();
-    let store = &*cache;
-    let paths = parallel(maps.iter().zip(&keys).collect(), |(m, key)| store.store(key, &m.encode()));
-    let mut count = 0;
-    for (key, res) in keys.into_iter().zip(paths) {
-        let out = done(&key, res.unwrap_or_else(|| Err("not run".into())));
-        count += out.is_some() as usize;
-        cache.made.insert(key, out);
-    }
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    log::write(
-        "qol",
-        &format!(
-            "widescreen: {count} of {} overview maps made in {} ms (resampled in {} ms), {threads} threads, {} in qol.cpr",
-            sizes.len(),
-            start.elapsed().as_millis(),
-            resampled.as_millis(),
-            l.maps.len() - sizes.len()
-        ),
-    );
 }
 
 /// Whole file through the previous archiver entry of `via`.
@@ -394,16 +423,8 @@ unsafe fn make(via: Via, name: *const u8, k: &Kind, l: &Layout) -> Result<Vec<u8
             let ids: Vec<u32> = (0..l.maps.len() as u32).map(|i| 301 + i).collect();
             texlist(&read(via, name)?, "TEXLIST30000", &ids).ok_or("scrollmaps.ini: no [TEXLIST30000] Count / IDs".into())
         }
-        Kind::Top(w) => {
-            let a = Bmp::parse(&read(via, b"images/HauptscreenA1280.bmp\0".as_ptr())?)?;
-            Ok(top_bar(&a, w - 284).encode())
-        }
-        Kind::Carv(h) => {
-            let e = Bmp::parse(&read(via, b"images/HauptscreenE1280.bmp\0".as_ptr())?)?;
-            Ok(carving(&e, h - 600).encode())
-        }
-        // Made all together by make_maps.
-        Kind::Map => Err("overview map".into()),
+        // Made by picture().
+        Kind::Top(_) | Kind::Carv(_) | Kind::Map(..) => Err("picture".into()),
     }
 }
 
