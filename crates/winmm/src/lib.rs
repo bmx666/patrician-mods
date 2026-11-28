@@ -4,6 +4,9 @@
 //! - every export jumps to the same function of `<System32>\winmm.dll` (loaded in `DllMain`)
 //! - the executable's entry point gets a 5-byte jump; at the entry point (process fully initialized, outside the
 //!   loader lock) the bytes are restored and `mods\*.dll` are loaded ([`pcore::mods::load_all`])
+//! - Patrician III Steam: the entry point belongs to the SteamStub wrapper and the game code is still encrypted there;
+//!   the entry point instead redirects an import slot ([`pcore::game::Game::deferred_start`]), and the first call
+//!   through it from the decrypted game code restores the slot and loads the mods
 //! - started by `patrician-launcher.exe` (environment variable [`pcore::LAUNCHER_ENV`]): forwarding only, the
 //!   launcher loads the mods
 //!
@@ -12,6 +15,7 @@
 
 use core::ptr::addr_of_mut;
 use pcore::ffi::*;
+use pcore::game::Game;
 use pcore::{log, mem};
 
 pub mod exports {
@@ -23,6 +27,12 @@ pub static mut TABLE: [usize; exports::COUNT] = [0; exports::COUNT];
 
 static mut ENTRY: u32 = 0;
 static mut ENTRY_BYTES: [u8; 5] = [0; 5];
+
+/// Deferred start: redirected import slot, its original target, game code range, done flag.
+static mut SLOT: u32 = 0;
+static mut SLOT_TARGET: u32 = 0;
+static mut CODE: (u32, u32) = (0, 0);
+static mut SLOT_DONE: bool = false;
 
 const TAG: &str = "winmm";
 
@@ -116,6 +126,57 @@ extern "C" fn on_entry() {
             // The jump is still in place: continuing would loop forever.
             message_box("winmm.dll", &format!("Restoring the entry point failed: {e}"));
             std::process::abort();
+        }
+    }
+    let game = pcore::pe::current().and_then(|(_, info)| Game::identify(&info));
+    if let Some(game) = game {
+        if let Some((slot, code)) = game.deferred_start() {
+            match unsafe { hook_slot(slot, code) } {
+                Ok(()) => log::write(TAG, &format!("{}: mods load at the first game call through {slot:#x}", game.name())),
+                Err(e) => log::write(TAG, &format!("{}: import slot hook failed: {e}; mods not loaded", game.name())),
+            }
+            return;
+        }
+    }
+    pcore::mods::load_all(TAG);
+}
+
+/// Import slot `slot` -> `slot_thunk` (imports are resolved by the time the entry point runs).
+unsafe fn hook_slot(slot: u32, code: core::ops::Range<u32>) -> Result<(), String> {
+    SLOT = slot;
+    SLOT_TARGET = mem::rd32(slot);
+    CODE = (code.start, code.end);
+    mem::write(slot, &mem::le(slot_thunk as *const () as usize as u32))
+}
+
+/// Replaces the imported function: `on_slot(return address)`, then the original function with the caller's registers.
+#[unsafe(naked)]
+unsafe extern "C" fn slot_thunk() {
+    core::arch::naked_asm!(
+        ".byte 0x60", // pushad
+        ".byte 0x9c", // pushfd
+        "cld",
+        "push dword ptr [esp + 36]", // return address of the caller
+        "call {f}",
+        "add esp, 4",
+        ".byte 0x9d", // popfd
+        ".byte 0x61", // popad
+        "jmp dword ptr [{t}]",
+        f = sym on_slot,
+        t = sym SLOT_TARGET,
+    )
+}
+
+/// First call from the game code (decrypted by then): slot restored, mods loaded. Calls from elsewhere pass through.
+extern "C" fn on_slot(ret: u32) {
+    unsafe {
+        let (lo, hi) = CODE;
+        if SLOT_DONE || !(lo..hi).contains(&ret) {
+            return;
+        }
+        SLOT_DONE = true;
+        if let Err(e) = mem::write(SLOT, &mem::le(SLOT_TARGET)) {
+            log::write(TAG, &format!("restoring the import slot failed: {e}"));
         }
     }
     pcore::mods::load_all(TAG);

@@ -7,8 +7,8 @@ pub enum Game {
     P2Gog,
     /// Patrician III, GOG 1.1 w10 (`Patrician3.exe`).
     P3Gog,
-    /// Patrician III, Steam: same build as GOG inside a SteamStub wrapper; the code is decrypted only after the stub
-    /// runs, so patches work only when applied later (P3Modding calls `start` at WinMain).
+    /// Patrician III, Steam: same build as GOG inside a SteamStub wrapper; the stub decrypts the code before it jumps
+    /// to the original entry point, so the mods load later (see [`Game::deferred_start`]).
     P3Steam,
 }
 
@@ -43,6 +43,16 @@ impl Game {
         match self {
             Game::P2Gog => Base::P2,
             Game::P3Gog | Game::P3Steam => Base::P3,
+        }
+    }
+
+    /// Import slot (VA) of the first API call of the C runtime start-up code (`GetVersion`) and the game code range.
+    /// The SteamStub wrapper decrypts the code before it jumps there: the first call through this slot from inside the
+    /// range is the earliest point where the code can be patched. `None`: the mods load at the entry point.
+    pub fn deferred_start(self) -> Option<(u32, core::ops::Range<u32>)> {
+        match self {
+            Game::P3Steam => Some((0x0066_a124, 0x0040_1000..0x0066_a000)),
+            Game::P2Gog | Game::P3Gog => None,
         }
     }
 

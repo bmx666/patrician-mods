@@ -50,8 +50,7 @@ pub extern "C" fn start() -> u32 {
         Ok(msg) => log::write(TAG, &format!("resources: on ({msg})")),
         Err(e) => log::write(TAG, &format!("resources: skipped, {e}")),
     }
-    // the Steam executable decrypts its code only after start-up
-    if matches!(game, Some(Game::P2Gog | Game::P3Gog)) && lang != DEFAULT_LANG {
+    if lang != DEFAULT_LANG {
         let forms = grammar(&lang, base);
         match exe::install(&lang, &pack, forms, base) {
             Ok(msg) => log::write(TAG, &format!("exe: on ({msg})")),

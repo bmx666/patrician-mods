@@ -10,6 +10,10 @@
 //!
 //! The stub calls `LoadLibraryA` / `GetProcAddress` through the executable's own import table (resolved by the time
 //! the entry point runs), so no address of the launcher process is assumed in the game process.
+//!
+//! Patrician III Steam: the entry point belongs to the SteamStub wrapper and the game code is still encrypted there.
+//! The entry stub then only redirects an import slot ([`Game::deferred_start`]) to a second stub; the first call
+//! through it from the decrypted game code restores the slot and loads the mods.
 #![windows_subsystem = "windows"]
 
 use core::ffi::c_void;
@@ -35,10 +39,12 @@ fn run() -> Result<(), String> {
     let exe = find_exe(&dir, &ini)?;
     let file = std::fs::read(&exe).map_err(|e| format!("{}: {e}", exe.display()))?;
     let info = pe::parse(&file).ok_or_else(|| format!("{}: not a 32-bit Windows executable", exe.display()))?;
-    match Game::identify(&info) {
+    let game = Game::identify(&info);
+    match game {
         Some(g) => log::write(TAG, &format!("{}: {}", exe.display(), g.name())),
         None => log::write(TAG, &format!("{}: unknown executable (mods check their own patch sites)", exe.display())),
     }
+    let deferred = game.and_then(Game::deferred_start);
 
     let mut list = Vec::new();
     if !ini.flag("loader", "enabled", true) {
@@ -73,7 +79,7 @@ fn run() -> Result<(), String> {
         return Err(format!("{}: CreateProcess failed ({})", exe.display(), unsafe { GetLastError() }));
     }
     let result = match imports {
-        Some((lla, gpa)) => unsafe { inject(pi.hProcess, info.image_base + info.entry_rva, lla, gpa, &list) },
+        Some((lla, gpa)) => unsafe { inject(pi.hProcess, info.image_base + info.entry_rva, lla, gpa, deferred, &list) },
         None => Ok(()),
     };
     unsafe {
@@ -144,8 +150,16 @@ fn command_line(exe: &Path) -> OsString {
     s
 }
 
-/// Entry stub in the suspended game process (see the module comment).
-unsafe fn inject(process: HANDLE, entry: u32, lla: u32, gpa: u32, list: &[PathBuf]) -> Result<(), String> {
+/// Entry stub in the suspended game process (see the module comment). `deferred`: import slot and game code range of
+/// [`Game::deferred_start`].
+unsafe fn inject(
+    process: HANDLE,
+    entry: u32,
+    lla: u32,
+    gpa: u32,
+    deferred: Option<(u32, core::ops::Range<u32>)>,
+    list: &[PathBuf],
+) -> Result<(), String> {
     let mut orig = [0u8; 5];
     if ReadProcessMemory(process, entry as *const c_void, orig.as_mut_ptr() as *mut c_void, 5, core::ptr::null_mut()) == 0 {
         return Err(format!("reading the entry point failed ({})", GetLastError()));
@@ -167,6 +181,9 @@ unsafe fn inject(process: HANDLE, entry: u32, lla: u32, gpa: u32, list: &[PathBu
     }
     let old = put(&mut data, &[0; 4]);
     let old2 = put(&mut data, &[0; 4]);
+    let saved = put(&mut data, &[0; 4]); // original target of the import slot
+    let vp = put(&mut data, &[0; 4]); // VirtualProtect
+    let k32 = put(&mut data, &[0; 4]); // kernel32 module
     let paths: Vec<u32> = list
         .iter()
         .map(|p| {
@@ -178,7 +195,7 @@ unsafe fn inject(process: HANDLE, entry: u32, lla: u32, gpa: u32, list: &[PathBu
         data.push(0);
     }
 
-    let size = data.len() + 160 + 32 * list.len();
+    let size = data.len() + 320 + 32 * list.len();
     let base = VirtualAllocEx(process, core::ptr::null_mut(), size, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) as u32;
     if base == 0 {
         return Err(format!("VirtualAllocEx failed ({})", GetLastError()));
@@ -219,21 +236,96 @@ unsafe fn inject(process: HANDLE, entry: u32, lla: u32, gpa: u32, list: &[PathBu
     c.push(0x05);
     push(&mut c, entry.to_le_bytes());
     c.extend_from_slice(&[0xff, 0xd6]); // VirtualProtect(entry, 5, old, &old2)
-    push(&mut c, a(s_llw));
-    c.push(0x53);
-    call_mem(&mut c, gpa); // GetProcAddress(ebx, "LoadLibraryW")
-    c.extend_from_slice(&[0x89, 0xc6]); // mov esi,eax
-    for p in &paths {
-        push(&mut c, a(*p));
-        c.extend_from_slice(&[0xff, 0xd6, 0x85, 0xc0, 0x74, 18]); // LoadLibraryW(path); test eax,eax; jz next
-        push(&mut c, a(s_start));
-        c.push(0x50);
-        call_mem(&mut c, gpa); // GetProcAddress(module, "start")
-        c.extend_from_slice(&[0x85, 0xc0, 0x74, 0x02, 0xff, 0xd0]); // test eax,eax; jz next; call eax
+    // ebx = kernel32: LoadLibraryW, then every mod with its `start`
+    let load_mods = |c: &mut Vec<u8>| {
+        push(c, a(s_llw));
+        c.push(0x53);
+        call_mem(c, gpa); // GetProcAddress(ebx, "LoadLibraryW")
+        c.extend_from_slice(&[0x89, 0xc6]); // mov esi,eax
+        for p in &paths {
+            push(c, a(*p));
+            c.extend_from_slice(&[0xff, 0xd6, 0x85, 0xc0, 0x74, 18]); // LoadLibraryW(path); test eax,eax; jz next
+            push(c, a(s_start));
+            c.push(0x50);
+            call_mem(c, gpa); // GetProcAddress(module, "start")
+            c.extend_from_slice(&[0x85, 0xc0, 0x74, 0x02, 0xff, 0xd0]); // test eax,eax; jz next; call eax
+        }
+    };
+    // esi = VirtualProtect: VirtualProtect(slot, 4, RW, &old); <body>; VirtualProtect(slot, 4, old, &old2)
+    let slot_write = |c: &mut Vec<u8>, slot: u32, body: &dyn Fn(&mut Vec<u8>)| {
+        push(c, a(old));
+        c.extend_from_slice(&[0x6a, 0x04, 0x6a, 0x04]);
+        push(c, slot.to_le_bytes());
+        c.extend_from_slice(&[0xff, 0xd6]);
+        body(c);
+        push(c, a(old2));
+        c.extend_from_slice(&[0xff, 0x35]);
+        c.extend_from_slice(&a(old)); // push dword [old]
+        c.extend_from_slice(&[0x6a, 0x04]);
+        push(c, slot.to_le_bytes());
+        c.extend_from_slice(&[0xff, 0xd6]);
+    };
+    match &deferred {
+        None => {
+            load_mods(&mut c);
+            c.push(0x61); // popad
+            let at = code_at + c.len() as u32;
+            c.extend_from_slice(&rel5(0xe9, at, entry)); // jmp entry
+        }
+        Some((slot, code)) => {
+            let slot = *slot;
+            // entry stub: [saved] = [slot]; [slot] = second stub; keep VirtualProtect and kernel32 for it
+            let start = c.len();
+            slot_write(&mut c, slot, &|c: &mut Vec<u8>| {
+                c.push(0xa1);
+                c.extend_from_slice(&slot.to_le_bytes()); // mov eax,[slot]
+                c.push(0xa3);
+                c.extend_from_slice(&a(saved)); // mov [saved],eax
+                c.extend_from_slice(&[0xc7, 0x05]);
+                c.extend_from_slice(&slot.to_le_bytes());
+                c.extend_from_slice(&[0; 4]); // mov dword [slot], second stub (fixed up below)
+            });
+            // immediate of `mov dword [slot], imm32`: after the first VirtualProtect call (16 bytes), `mov eax,[slot]`,
+            // `mov [saved],eax` (5 + 5) and `c7 05 <slot>` (6)
+            let fixup = start + 16 + 16;
+            if c[fixup - 6..fixup - 4] != [0xc7, 0x05] || c[fixup..fixup + 4] != [0; 4] {
+                return Err("entry stub layout".into());
+            }
+            c.extend_from_slice(&[0x89, 0x35]);
+            c.extend_from_slice(&a(vp)); // mov [vp],esi
+            c.extend_from_slice(&[0x89, 0x1d]);
+            c.extend_from_slice(&a(k32)); // mov [k32],ebx
+            c.push(0x61); // popad
+            let at = code_at + c.len() as u32;
+            c.extend_from_slice(&rel5(0xe9, at, entry)); // jmp entry
+            // second stub: callers outside the game code pass through to [saved]
+            let second = code_at + c.len() as u32;
+            c[fixup..fixup + 4].copy_from_slice(&second.to_le_bytes());
+            c.extend_from_slice(&[0x81, 0x3c, 0x24]);
+            c.extend_from_slice(&code.start.to_le_bytes()); // cmp dword [esp], code start
+            c.extend_from_slice(&[0x72, 0x09]); // jb pass
+            c.extend_from_slice(&[0x81, 0x3c, 0x24]);
+            c.extend_from_slice(&code.end.to_le_bytes()); // cmp dword [esp], code end
+            c.extend_from_slice(&[0x72, 0x06]); // jb load
+            c.extend_from_slice(&[0xff, 0x25]);
+            c.extend_from_slice(&a(saved)); // pass: jmp dword [saved]
+            c.push(0x60); // load: pushad
+            c.extend_from_slice(&[0x8b, 0x35]);
+            c.extend_from_slice(&a(vp)); // mov esi,[vp]
+            c.extend_from_slice(&[0x8b, 0x1d]);
+            c.extend_from_slice(&a(k32)); // mov ebx,[k32]
+            slot_write(&mut c, slot, &|c: &mut Vec<u8>| {
+                c.push(0xa1);
+                c.extend_from_slice(&a(saved)); // mov eax,[saved]
+                c.push(0xa3);
+                c.extend_from_slice(&slot.to_le_bytes()); // mov [slot],eax
+            });
+            load_mods(&mut c);
+            c.push(0x61); // popad
+            c.extend_from_slice(&[0xff, 0x25]);
+            c.extend_from_slice(&a(saved)); // jmp dword [saved]
+        }
     }
-    c.push(0x61); // popad
-    let at = code_at + c.len() as u32;
-    c.extend_from_slice(&rel5(0xe9, at, entry)); // jmp entry
     if data.len() + c.len() > size {
         return Err("stub too large".into());
     }
@@ -254,6 +346,9 @@ unsafe fn inject(process: HANDLE, entry: u32, lla: u32, gpa: u32, list: &[PathBu
     if written == 0 {
         return Err(format!("writing the entry jump failed ({})", GetLastError()));
     }
-    log::write(TAG, &format!("entry stub at {code_at:#x}, {} mod(s)", list.len()));
+    match &deferred {
+        Some((slot, _)) => log::write(TAG, &format!("entry stub at {code_at:#x}, {} mod(s) at the first game call through {slot:#x}", list.len())),
+        None => log::write(TAG, &format!("entry stub at {code_at:#x}, {} mod(s)", list.len())),
+    }
     Ok(())
 }

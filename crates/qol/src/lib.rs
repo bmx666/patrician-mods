@@ -84,8 +84,5 @@ pub extern "C" fn start() -> u32 {
         }
     }
     log::write(TAG, &format!("{}: {on} feature(s) on, {failed} skipped", game.name()));
-    if game == Game::P3Steam && failed > 0 {
-        log::write(TAG, "Steam: the game code is decrypted only after start-up; load qol.dll later (P3Modding) for now");
-    }
     0
 }
