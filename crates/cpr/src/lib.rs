@@ -123,6 +123,28 @@ pub fn decode(kind: u8, data: &[u8]) -> io::Result<Vec<u8>> {
     }
 }
 
+/// Chunks of an [`LZ`] entry, for a reader that decodes only the chunk it is at (as the stream of the original).
+pub struct LzChunks {
+    /// Size of the contents.
+    pub size: u32,
+    /// Place of chunk `i` in the stored bytes; it gives the contents `i * LZ_CHUNK ..`.
+    pub chunks: Vec<std::ops::Range<usize>>,
+}
+
+/// Contents per chunk of an [`LZ`] entry (the last chunk: the rest).
+pub const LZ_CHUNK: usize = aimcodec::cprlz::CHUNK;
+
+/// The chunks of the [`LZ`] entry `data`, not decoded; Err when they do not fit in `data` or the size is too large.
+pub fn lz_chunks(data: &[u8]) -> io::Result<LzChunks> {
+    let (size, chunks) = aimcodec::cprlz::chunks(data, MAX_SIZE as usize).map_err(|e| bad(e.0))?;
+    Ok(LzChunks { size: size as u32, chunks })
+}
+
+/// Decodes the chunk `src` of an [`LZ`] entry into `out`, which must be the size of that chunk's contents.
+pub fn lz_chunk(src: &[u8], out: &mut [u8]) -> io::Result<()> {
+    aimcodec::cprlz::decode_chunk(src, out).map_err(|e| bad(e.0))
+}
+
 /// Stored bytes of an [`LZ`] entry of `data`; None when they would not be smaller than `data` (store it).
 pub fn lz(data: &[u8]) -> Option<Vec<u8>> {
     u32::try_from(data.len()).ok().filter(|&n| n <= MAX_SIZE)?;

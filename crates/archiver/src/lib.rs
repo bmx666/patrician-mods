@@ -11,9 +11,9 @@
 //! - Whole files in memory: `arc_CreateMemMapped` / `arc_ReleaseMemMapped`. An archive entry is served in place
 //!   (read-only); a file on disk is copied into a buffer of its own, shared by every open of the same name and freed
 //!   with the last release. The handle is the address of a name, as in the original.
-//! - LZ entries ([`cpr::LZ`], type 2 of the original): decoded when opened and served from the decoded buffer,
-//!   shared by the streams and mappings of the entry and freed with the last (a mapping is held until
-//!   `arc_ReleaseMemMapped`).
+//! - LZ entries ([`cpr::LZ`], type 2 of the original): a stream decodes the chunk it reads from ([`cpr::LZ_CHUNK`]
+//!   bytes) and keeps that one only, as the original's. A mapping is decoded whole and held until
+//!   `arc_ReleaseMemMapped`, shared by every mapping of the entry.
 //!
 //! The archive writer of the original (`cpr_AddFile`, `cpr_CreateArchive`, `cpr_ReOrganize`, `cpr_FindFirstFile`,
 //! ...) was already stubbed out in the shipped builds (`return 0`); so it is here.
@@ -31,6 +31,7 @@ mod sys;
 
 use std::collections::HashMap;
 use std::ffi::CStr;
+use std::ops::Range;
 use std::sync::{Arc, LazyLock, Mutex, RwLock};
 use store::{open_archive, Container, Walk};
 use sys::Mapping;
@@ -52,24 +53,35 @@ enum Name {
     Own(Box<[u8]>),
 }
 
+/// Where the contents of a stream are.
+enum Data {
+    /// In `map`, from this offset (stored entry, file on disk).
+    InPlace(u32),
+    /// [`cpr::LZ`] entry at this offset in `map`, decoded a chunk at a time while read: place of each chunk in it.
+    Lz(u32, Box<[Range<usize>]>),
+}
+
+/// Position of a stream, and for an LZ entry the chunk decoded last.
+struct Cursor {
+    pos: i32,
+    /// Index of the chunk in `buf` (None = none).
+    chunk: Option<usize>,
+    buf: Vec<u8>,
+}
+
 /// Stream over an archive entry or a file on disk.
 pub struct File {
     /// The archive (entry name, stored contents) or the file on disk.
     map: Arc<Mapping>,
-    /// Contents of a coded entry; else they are at `start` in `map`.
-    decoded: Option<Arc<[u8]>>,
-    start: u32,
+    data: Data,
     len: u32,
     name: Name,
-    pos: Mutex<i32>,
+    cursor: Mutex<Cursor>,
 }
 
 impl File {
-    fn data(&self) -> *const u8 {
-        match &self.decoded {
-            Some(d) => d.as_ptr(),
-            None => self.map.at(self.start),
-        }
+    fn new(map: Arc<Mapping>, data: Data, len: u32, name: Name) -> File {
+        File { map, data, len, name, cursor: Mutex::new(Cursor { pos: 0, chunk: None, buf: Vec::new() }) }
     }
 
     fn name(&self) -> *const u8 {
@@ -79,32 +91,72 @@ impl File {
         }
     }
 
-    /// `n` bytes from the position into `buf`: the count read (0 at or past the end).
+    /// `n` bytes from the position into `buf`: the count read (0 at or past the end; less when a chunk of an LZ
+    /// entry cannot be decoded).
     unsafe fn read(&self, buf: *mut u8, n: i32) -> i32 {
-        let mut pos = self.pos.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = lock(&self.cursor);
+        let c = &mut *guard;
         if buf.is_null() || n <= 0 {
             return 0;
         }
-        let left = self.len as i64 - *pos as i64;
+        let left = self.len as i64 - c.pos as i64;
         if left <= 0 {
             return 0;
         }
         let n = (n as i64).min(left) as usize;
-        core::ptr::copy_nonoverlapping(self.data().add(*pos as usize), buf, n);
-        *pos += n as i32;
-        n as i32
+        let pos = c.pos as usize;
+        let done = match &self.data {
+            Data::InPlace(start) => {
+                core::ptr::copy_nonoverlapping(self.map.at(*start).add(pos), buf, n);
+                n
+            }
+            Data::Lz(start, chunks) => self.read_lz(c, *start, chunks, pos, buf, n),
+        };
+        c.pos += done as i32;
+        done as i32
+    }
+
+    /// `n` bytes of an LZ entry from `pos` into `buf`, decoding the chunks they are in: the count read.
+    unsafe fn read_lz(
+        &self,
+        c: &mut Cursor,
+        start: u32,
+        chunks: &[Range<usize>],
+        pos: usize,
+        buf: *mut u8,
+        n: usize,
+    ) -> usize {
+        let raw = &self.map.bytes()[start as usize..];
+        let mut done = 0;
+        while done < n {
+            let at = pos + done;
+            let i = at / cpr::LZ_CHUNK;
+            if c.chunk != Some(i) {
+                c.chunk = None;
+                c.buf.resize((self.len as usize - i * cpr::LZ_CHUNK).min(cpr::LZ_CHUNK), 0);
+                if cpr::lz_chunk(&raw[chunks[i].clone()], &mut c.buf).is_err() {
+                    break;
+                }
+                c.chunk = Some(i);
+            }
+            let from = at - i * cpr::LZ_CHUNK;
+            let k = (c.buf.len() - from).min(n - done);
+            core::ptr::copy_nonoverlapping(c.buf.as_ptr().add(from), buf.add(done), k);
+            done += k;
+        }
+        done
     }
 
     fn seek(&self, to: i32) -> i32 {
         if to < 0 {
             return -1;
         }
-        *self.pos.lock().unwrap_or_else(|e| e.into_inner()) = to;
+        lock(&self.cursor).pos = to;
         to
     }
 
     fn pos(&self) -> i32 {
-        *self.pos.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.cursor).pos
     }
 }
 
@@ -167,33 +219,26 @@ unsafe fn open_disk(name: *const u8) -> u32 {
     };
     let mut own = bytes(name).to_vec();
     own.push(0);
-    register(File { len: map.len(), map: Arc::new(map), decoded: None, start: 0, name: Name::Own(own.into()), pos: Mutex::new(0) })
+    let len = map.len();
+    register(File::new(Arc::new(map), Data::InPlace(0), len, Name::Own(own.into())))
 }
 
-/// Stream over an entry of the container (in place, or coded and decoded).
+/// Stream over an entry of the container (in place, or LZ decoded while read).
 fn open_entry(c: &Container, name: &[u8]) -> u32 {
     let Some(e) = c.find(name) else {
         return 0;
     };
-    let (decoded, len) = if c.in_place(e) {
-        (None, e.size)
-    } else {
-        match c.decoded(e) {
-            Some(d) => {
-                let len = d.len() as u32;
-                (Some(d), len)
-            }
-            None => return 0,
+    let (data, len) = if c.in_place(e) {
+        (Data::InPlace(e.offset), e.size)
+    } else if e.kind == cpr::LZ {
+        match cpr::lz_chunks(c.raw(e)) {
+            Ok(lz) => (Data::Lz(e.offset, lz.chunks.into()), lz.size),
+            Err(_) => return 0,
         }
+    } else {
+        return 0;
     };
-    register(File {
-        map: c.archives[e.archive].clone(),
-        decoded,
-        start: e.offset,
-        len,
-        name: Name::InArchive(e.name),
-        pos: Mutex::new(0),
-    })
+    register(File::new(c.archives[e.archive].clone(), data, len, Name::InArchive(e.name)))
 }
 
 /// Mapping of a coded entry: its handle (the address of its name), 0 when it cannot be decoded.

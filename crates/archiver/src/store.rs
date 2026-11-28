@@ -6,10 +6,10 @@
 //!
 //! Archive format: [`cpr`] (Ascaron archive V0.9). The original also reads an older format (magic `BAUM`, XOR-coded
 //! names, entries of type 4 compressed); no archive of either game uses it, so it is not read here. Compressed
-//! entries of type 2 ([`cpr::LZ`], `aimcodec::cprlz`; unused by the games, written by `cprtool pack --lz`) are
-//! decoded when opened ([`Container::decoded`]); the contents are shared by every open of the entry and freed with
-//! the last one. The original serves a type 2 entry only as a stream (its `arc_CreateMemMapped` gives stored entries
-//! alone); here it is mapped as well.
+//! entries of type 2 ([`cpr::LZ`], `aimcodec::cprlz`; unused by the games, written by `cprtool pack --lz`) are read
+//! as streams chunk by chunk, as by the original (see the crate docs). The original serves a type 2 entry only as a
+//! stream (its `arc_CreateMemMapped` gives stored entries alone); here it is mapped as well, decoded whole when
+//! mapped ([`Container::decoded`]); the contents are shared by every mapping of the entry and freed with the last one.
 //!
 //! Names are compared after [`fold`]ing, as the original does with its 256-byte table. The table is the one
 //! `pcore::archiver` writes into the Patrician II `archiver.dll` (a superset of the Patrician III table: case, `/`

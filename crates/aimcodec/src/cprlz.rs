@@ -77,23 +77,37 @@ fn u32_at(b: &[u8], at: usize) -> Option<u32> {
 /// Contents of the entry `data`; Err when it is broken or its size is above `max_size`. Bytes after the last
 /// chunk are ignored, as by the original.
 pub fn decode(data: &[u8], max_size: usize) -> Result<Vec<u8>, Error> {
+    let (size, chunks) = chunks(data, max_size)?;
+    let mut out = vec![0u8; size];
+    for (part, at) in out.chunks_mut(CHUNK).zip(chunks) {
+        decode_chunk(&data[at], part)?;
+    }
+    Ok(out)
+}
+
+/// Size of the contents of the entry `data` and the place of every chunk in `data`, not decoded: chunk `i` gives
+/// the bytes `i * CHUNK ..` ([`decode_chunk`]). For a reader that decodes the chunk it is at, as the original
+/// stream does. Err when the chunks do not fit in `data` or the size is above `max_size`.
+pub fn chunks(data: &[u8], max_size: usize) -> Result<(usize, Vec<std::ops::Range<usize>>), Error> {
     let size = u32_at(data, 0).ok_or(Error("compressed entry truncated"))? as usize;
     if size > max_size {
         return Err(Error("compressed entry too large"));
     }
-    // Each chunk takes 16 bytes at least: refused before the contents are allocated.
-    if size.div_ceil(CHUNK) > (data.len() - 4) / 16 {
+    let count = size.div_ceil(CHUNK);
+    // Each chunk takes 16 bytes at least: refused before the list is allocated.
+    if count > (data.len() - 4) / 16 {
         return Err(Error("compressed entry truncated"));
     }
-    let mut out = vec![0u8; size];
+    let mut list = Vec::with_capacity(count);
     let mut at = 4usize;
-    for part in out.chunks_mut(CHUNK) {
+    for _ in 0..count {
         let n = u32_at(data, at).ok_or(Error("compressed entry truncated"))? as usize;
-        let chunk = data.get(at + 4..).and_then(|d| d.get(..n)).ok_or(Error("compressed entry truncated"))?;
-        decode_chunk(chunk, part)?;
-        at += 4 + n;
+        let start = at + 4;
+        let end = start.checked_add(n).filter(|&end| end <= data.len()).ok_or(Error("compressed entry truncated"))?;
+        list.push(start..end);
+        at = end;
     }
-    Ok(out)
+    Ok((size, list))
 }
 
 /// Decodes the chunk `src` into `out`, which must be the size the chunk reports.
@@ -759,6 +773,22 @@ mod tests {
             let bits = parse(src.len(), &Table::new(width.try_into().unwrap()).unwrap(), &mut s) as usize;
             assert_eq!(c.len() - 12, bits / 32 * 4 + 4, "seed {seed}: {bits} bits");
         }
+    }
+
+    #[test]
+    fn chunks_decode_one_by_one() {
+        let src = text(4 * CHUNK + 321, 9);
+        let e = encode(&src).unwrap();
+        let (size, list) = chunks(&e, usize::MAX).unwrap();
+        assert_eq!((size, list.len()), (src.len(), 5));
+        for (i, at) in list.into_iter().enumerate().rev() {
+            let want = &src[i * CHUNK..src.len().min((i + 1) * CHUNK)];
+            let mut out = vec![0u8; want.len()];
+            decode_chunk(&e[at], &mut out).unwrap();
+            assert_eq!(out, want, "chunk {i}");
+        }
+        assert!(chunks(&e[..e.len() - 1], usize::MAX).is_err());
+        assert!(chunks(&e, src.len() - 1).is_err());
     }
 
     #[test]
