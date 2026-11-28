@@ -5,8 +5,11 @@
 //! disk: bit 0 = before the archives, bit 2 = after them (a name is then a path relative to the current folder).
 //!
 //! Archive format: [`cpr`] (Ascaron archive V0.9). The original also reads an older format (magic `BAUM`, XOR-coded
-//! names) and decompresses entries of type 2 (and 4 of the old format); no archive of either game uses them, so
-//! they are not read here: such an archive is not opened, such an entry is listed and found, but not opened.
+//! names, entries of type 4 compressed); no archive of either game uses it, so it is not read here. Compressed
+//! entries of type 2 ([`cpr::LZ`], `aimcodec::cprlz`; unused by the games, written by `cprtool pack --lz`) are
+//! decoded when opened ([`Container::decoded`]); the contents are shared by every open of the entry and freed with
+//! the last one. The original serves a type 2 entry only as a stream (its `arc_CreateMemMapped` gives stored entries
+//! alone); here it is mapped as well.
 //!
 //! Names are compared after [`fold`]ing, as the original does with its 256-byte table. The table is the one
 //! `pcore::archiver` writes into the Patrician II `archiver.dll` (a superset of the Patrician III table: case, `/`
@@ -16,10 +19,10 @@
 //! entry first) only for the order of `arc_GetNextFileName`.
 use crate::sys::Mapping;
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 /// Stored entry (type 1): served in place from the mapped archive.
-pub const STORED: u8 = 1;
+pub const STORED: u8 = cpr::STORED;
 const HEADER: u32 = 0x20;
 const DIR_HEAD: u32 = 16;
 const BUCKETS: usize = 256;
@@ -121,6 +124,8 @@ pub struct Container {
     index: HashMap<Vec<u8>, usize>,
     /// Entry ids per bucket, oldest first.
     buckets: Vec<Vec<usize>>,
+    /// Decoded contents of coded entries while in use, by (archive, data offset).
+    decoded: Mutex<HashMap<(usize, u32), Weak<[u8]>>>,
 }
 
 /// Position of an `arc_GetFirstFileStart` walk: bucket (-1 = done) and entries already returned from it.
@@ -131,7 +136,14 @@ pub struct Walk {
 
 impl Container {
     pub fn new(flags: u32) -> Container {
-        Container { flags, archives: Vec::new(), entries: Vec::new(), index: HashMap::new(), buckets: vec![Vec::new(); BUCKETS] }
+        Container {
+            flags,
+            archives: Vec::new(),
+            entries: Vec::new(),
+            index: HashMap::new(),
+            buckets: vec![Vec::new(); BUCKETS],
+            decoded: Mutex::new(HashMap::new()),
+        }
     }
 
     /// Adds the entries of an opened archive.
@@ -154,6 +166,34 @@ impl Container {
 
     pub fn find(&self, name: &[u8]) -> Option<&Entry> {
         self.index.get(&fold(name)).map(|&id| &self.entries[id])
+    }
+
+    /// Whether `e` is served in place from the mapped archive: a stored entry. Else it is decoded
+    /// ([`Container::decoded`]).
+    pub fn in_place(&self, e: &Entry) -> bool {
+        e.kind == STORED
+    }
+
+    /// Stored bytes of `e` in its archive.
+    pub fn raw(&self, e: &Entry) -> &[u8] {
+        &self.archives[e.archive].bytes()[e.offset as usize..e.offset as usize + e.size as usize]
+    }
+
+    /// Contents of a coded entry (not [`STORED`]), decoded on the first open and shared while in use; None when it
+    /// cannot be decoded.
+    pub fn decoded(&self, e: &Entry) -> Option<Arc<[u8]>> {
+        let key = (e.archive, e.offset);
+        let lock = || self.decoded.lock().unwrap_or_else(|x| x.into_inner());
+        if let Some(d) = lock().get(&key).and_then(Weak::upgrade) {
+            return Some(d);
+        }
+        // Decoded without the lock: two threads may decode the same entry, the later one is kept.
+        let d = cpr::decode(e.kind, self.raw(e));
+        let d: Arc<[u8]> = d.ok()?.into();
+        let mut cache = lock();
+        cache.retain(|_, w| w.strong_count() > 0);
+        cache.insert(key, Arc::downgrade(&d));
+        Some(d)
     }
 
     /// Address of the name of `e` (in the mapped archive).

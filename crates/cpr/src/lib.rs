@@ -3,8 +3,12 @@
 //! - blocks from 0x20, each `{u32 bsz, u32 used, u32 count, u32 data size, entries}` (directory, `bsz` bytes),
 //!   followed by `data size` bytes of data; the next block starts at block + bsz + data size, up to the end of the
 //!   file; a block without entries ends the archive for `archiver.dll`;
-//! - entry `{u32 offset (from the file start), u32 size, u32 type, name\0}`; type 1 = stored, 2 = compressed (not
-//!   read or written here); offset -1 = deleted; `used` = 16 + the bytes of the entries.
+//! - entry `{u32 offset (from the file start), u32 size, u32 type, name\0}`; offset -1 = deleted; `used` = 16 + the
+//!   bytes of the entries.
+//!
+//! Entry types: 1 = [`STORED`]; 2 = [`LZ`], the compression of the original tools (`aimcodec::cprlz`), which the
+//! original `archiver.dll` reads too, but only as a stream (`arc_CreateFile`): its `arc_CreateMemMapped` serves
+//! stored entries alone.
 //!
 //! `archiver.dll` maps the whole file, checks only offset + size <= file length and serves stored data in place, so
 //! entries may share data: [`write`] stores equal contents once.
@@ -16,15 +20,29 @@ const HEADER: usize = 0x20;
 const BLOCK: usize = 0x1000;
 const DIR_HEAD: usize = 16;
 const ALIGN: usize = 0x20;
-const STORED: u32 = 1;
+/// Contents stored as they are.
+pub const STORED: u8 = 1;
+/// Contents compressed by the LZ coder of the original tools (`aimcodec::cprlz`).
+pub const LZ: u8 = 2;
+/// Largest contents of an [`LZ`] entry.
+const MAX_SIZE: u32 = 1 << 30;
 
-/// Stored entry of an archive.
+/// Entry of an archive that can be read ([`STORED`] or [`LZ`]).
 #[derive(Clone, Debug)]
 pub struct Entry {
     /// Name as written (Latin-1 bytes, `\` separators).
     pub name: Vec<u8>,
     pub offset: u32,
+    /// Bytes in the archive.
     pub size: u32,
+    pub kind: u8,
+}
+
+/// File for [`write`]: name, entry type and the bytes to store (already coded for the type).
+pub struct Source {
+    pub name: Vec<u8>,
+    pub kind: u8,
+    pub data: Vec<u8>,
 }
 
 fn bad(what: &str) -> io::Error {
@@ -35,8 +53,8 @@ fn u32le(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
 }
 
-/// Stored entries of the archive, in file order (compressed and deleted entries are left out). Reads the
-/// directories only.
+/// Entries of the archive that can be read, in file order (deleted entries and other types are left out). Reads
+/// the directories only.
 pub fn index<R: Read + Seek>(r: &mut R) -> io::Result<Vec<Entry>> {
     let len = r.seek(SeekFrom::End(0))?;
     let mut head = [0u8; HEADER];
@@ -69,66 +87,87 @@ pub fn index<R: Read + Seek>(r: &mut R) -> io::Result<Vec<Entry>> {
             let end = dir[p + 12..].iter().position(|&c| c == 0).ok_or_else(|| bad("broken directory entry"))? + p + 12;
             let name = dir[p + 12..end].to_vec();
             p = end + 1;
-            if offset == u32::MAX || kind != STORED {
+            let kind = kind as u8;
+            if offset == u32::MAX || ![STORED, LZ].contains(&kind) {
                 continue;
             }
             if offset as u64 + size as u64 > len {
                 return Err(bad("entry past the end of the archive"));
             }
-            out.push(Entry { name, offset, size });
+            out.push(Entry { name, offset, size, kind });
         }
         at += bsz as u64 + dsz as u64;
     }
     Ok(out)
 }
 
-/// Contents of a stored entry.
-pub fn read<R: Read + Seek>(r: &mut R, e: &Entry) -> io::Result<Vec<u8>> {
+/// Bytes of an entry as stored in the archive.
+pub fn raw<R: Read + Seek>(r: &mut R, e: &Entry) -> io::Result<Vec<u8>> {
     let mut data = vec![0u8; e.size as usize];
     r.seek(SeekFrom::Start(e.offset as u64))?;
     r.read_exact(&mut data)?;
     Ok(data)
 }
 
-/// Archive of `files` (name, contents), entries in the given order, equal contents stored once. A name must be
-/// non-empty and without NUL; at least one file (`archiver.dll` rejects an archive without entries).
-pub fn write(files: &[(Vec<u8>, Vec<u8>)]) -> io::Result<Vec<u8>> {
+/// Contents of an entry: as stored, or decompressed.
+pub fn read<R: Read + Seek>(r: &mut R, e: &Entry) -> io::Result<Vec<u8>> {
+    decode(e.kind, &raw(r, e)?)
+}
+
+/// Contents of an entry of type `kind` from its stored bytes `data`.
+pub fn decode(kind: u8, data: &[u8]) -> io::Result<Vec<u8>> {
+    match kind {
+        STORED => Ok(data.to_vec()),
+        LZ => aimcodec::cprlz::decode(data, MAX_SIZE as usize).map_err(|e| bad(e.0)),
+        _ => Err(bad("unknown entry type")),
+    }
+}
+
+/// Stored bytes of an [`LZ`] entry of `data`; None when they would not be smaller than `data` (store it).
+pub fn lz(data: &[u8]) -> Option<Vec<u8>> {
+    u32::try_from(data.len()).ok().filter(|&n| n <= MAX_SIZE)?;
+    aimcodec::cprlz::encode(data)
+}
+
+/// Archive of `files`, entries in the given order, equal stored bytes of the same type stored once. A name must
+/// be non-empty and without NUL; at least one file (`archiver.dll` rejects an archive without entries).
+pub fn write(files: &[Source]) -> io::Result<Vec<u8>> {
     if files.is_empty() {
         return Err(bad("no files"));
     }
-    if let Some((name, _)) = files.iter().find(|(n, _)| n.is_empty() || n.contains(&0) || DIR_HEAD + 13 + n.len() > BLOCK) {
-        return Err(bad(&format!("bad entry name {:?}", String::from_utf8_lossy(name))));
+    if let Some(f) = files.iter().find(|f| f.name.is_empty() || f.name.contains(&0) || DIR_HEAD + 13 + f.name.len() > BLOCK) {
+        return Err(bad(&format!("bad entry name {:?}", String::from_utf8_lossy(&f.name))));
     }
     let mut out = vec![0u8; HEADER];
     out[..MAGIC.len()].copy_from_slice(MAGIC);
-    let mut stored: HashMap<&[u8], u32> = HashMap::new();
+    let mut stored: HashMap<(u8, &[u8]), u32> = HashMap::new();
     let mut i = 0;
     while i < files.len() {
         let (start, mut used) = (i, DIR_HEAD);
-        while i < files.len() && used + 13 + files[i].0.len() <= BLOCK {
-            used += 13 + files[i].0.len();
+        while i < files.len() && used + 13 + files[i].name.len() <= BLOCK {
+            used += 13 + files[i].name.len();
             i += 1;
         }
         let blk = out.len();
         out.resize(blk + BLOCK, 0);
         let mut p = blk + DIR_HEAD;
-        for (name, data) in &files[start..i] {
-            let offset = match stored.get(data.as_slice()) {
+        for f in &files[start..i] {
+            let offset = match stored.get(&(f.kind, f.data.as_slice())) {
                 Some(&o) => o,
                 None => {
                     let o = u32::try_from(out.len()).map_err(|_| bad("archive over 4 GB"))?;
-                    out.extend_from_slice(data);
+                    out.extend_from_slice(&f.data);
                     out.resize(out.len().next_multiple_of(ALIGN), 0);
-                    stored.insert(data.as_slice(), o);
+                    stored.insert((f.kind, f.data.as_slice()), o);
                     o
                 }
             };
-            let size = u32::try_from(data.len()).map_err(|_| bad("file over 4 GB"))?;
+            let size = u32::try_from(f.data.len()).map_err(|_| bad("file over 4 GB"))?;
             out[p..p + 4].copy_from_slice(&offset.to_le_bytes());
             out[p + 4..p + 8].copy_from_slice(&size.to_le_bytes());
-            out[p + 8..p + 12].copy_from_slice(&STORED.to_le_bytes());
-            out[p + 12..p + 12 + name.len()].copy_from_slice(name);
-            p += 13 + name.len();
+            out[p + 8..p + 12].copy_from_slice(&(f.kind as u32).to_le_bytes());
+            out[p + 12..p + 12 + f.name.len()].copy_from_slice(&f.name);
+            p += 13 + f.name.len();
         }
         let dsz = u32::try_from(out.len() - blk - BLOCK).map_err(|_| bad("archive over 4 GB"))?;
         let head = [BLOCK as u32, used as u32, (i - start) as u32, dsz];

@@ -1,6 +1,6 @@
 [package]
 name = "cpr"
-description = "Ascaron archive V0.9 (.cpr) of Patrician II / III: directory reader and writer."
+description = "Ascaron archive V0.9 (.cpr) of Patrician II / III: reader and writer, with LZ entries of the original."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,3 +9,6 @@ repository.workspace = true
 
 [lib]
 path = "src/lib.rs"
+
+[dependencies]
+aimcodec.workspace = true
