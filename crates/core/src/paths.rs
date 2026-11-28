@@ -39,3 +39,15 @@ pub fn settings() -> Option<PathBuf> {
 pub fn log_file() -> Option<PathBuf> {
     mods_dir().map(|d| d.join("loader.log"))
 }
+
+/// `data` written to the file `path`, its folders made first. No temporary file renamed into place: renames fail
+/// under Wine on some drives (ERROR_NOT_SAME_DEVICE). A failed write removes the partial file.
+pub fn write_file(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    std::fs::write(path, data).map_err(|e| {
+        let _ = std::fs::remove_file(path);
+        format!("{}: {e}", path.display())
+    })
+}

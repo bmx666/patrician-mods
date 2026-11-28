@@ -319,17 +319,10 @@ unsafe fn picture(via: Via, k: &Kind) -> Result<Bmp, String> {
 }
 
 impl Cache {
-    /// `data` written to `mods\cache\qol\wide\<key>` (through a `.tmp` file, so a broken write leaves no picture that
-    /// a later run takes); its NUL-terminated ANSI path.
+    /// `data` written to `mods\cache\qol\wide\<key>`; its NUL-terminated ANSI path.
     fn store(&self, key: &[u8], data: &[u8]) -> Result<Vec<u8>, String> {
         let ansi = self.ansi(key)?;
-        let path = self.path(key);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-        }
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, data).map_err(|e| format!("{}: {e}", tmp.display()))?;
-        std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {e}", path.display()))?;
+        pcore::paths::write_file(&self.path(key), data)?;
         Ok(ansi)
     }
 
