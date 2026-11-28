@@ -47,7 +47,7 @@ The graphics renderer `ddraw_dll.dll` is not part of this package. Get it from [
 - **Your language.** Pick a flag at the top left of the main menu. Available: English, German, Danish, Norwegian, Swedish, Finnish, Estonian, Latvian, Lithuanian and Russian.
 - **Better controls.** Scroll with W A S D. Change the game speed with `+` / `-` or with the buttons under the top bar.
 - **More information.** The shipyard shows each ship's real speed in knots. The ship panel shows the current speed.
-- **Fixes of original bugs.** Music no longer keeps playing for minutes after a track change. Building sounds no longer get stuck in the tutorial. Patrician II no longer loses the gulls and potters. Several smaller fixes are included.
+- **Fixes of original bugs.** Music no longer keeps playing for minutes after a track change. Building sounds no longer get stuck in the tutorial. Patrician II no longer loses the gulls and potters. In Patrician III, long menu items in a translated main menu now light up and react to the mouse over their whole width. Several smaller fixes are included.
 - **Smooth play on Apple Silicon.** No more stutter on Macs with M-series chips and other ARM computers.
 
 ## Settings
