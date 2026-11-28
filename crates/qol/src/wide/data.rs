@@ -2,7 +2,8 @@
 //! - `images\wide\top_<w>.bmp`: top bar left part, w-284 wide (from `HauptscreenA1280.bmp`, planks repeated)
 //! - `images\wide\carv_<h>.bmp`: bottom right carving, 284 x (h-600) (from `HauptscreenE1280.bmp`)
 //! - `images\wide\map_<w>x<h>.bmp`: fast-travel overview map (from the 2400x1800 master `Vollansichtskarte.bmp`,
-//!   resampled in RGB, back to its palette)
+//!   resampled in RGB, back to its palette); all sizes of the layout are made at the first request of one of them
+//!   (the game loads them all: they are listed in TEXLIST30000), on all cores, the time logged
 //! - `scripts\textures.ini`: + TEX of them; `scripts\screenGame.ini`: + TEXLIST0 ids, ANIM of the top bars / carvings;
 //!   `scripts\accelMap.ini`: + SCREEN / ANIM of the overview map per preset; `scripts\scrollmaps.ini`: + TEXLIST30000
 //!   ids of the overview maps (only listed textures are loaded)
@@ -20,7 +21,7 @@ use pcore::hook::Plan;
 use pcore::log;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
 use std::sync::Mutex;
 
 /// `push esi; mov esi,[esp+8]`: arc_CreateFile / arc_CreateMemMapped (or a jump of an earlier detour).
@@ -138,7 +139,7 @@ enum Kind {
     ScrollMaps,
     Top(u32),
     Carv(u32),
-    Map(u32, u32),
+    Map,
 }
 
 /// Lower-case relative name with `\` separators (`.\` prefixes dropped); None = absolute or empty.
@@ -173,7 +174,7 @@ fn kind(key: &[u8], l: &Layout) -> Option<Kind> {
     }
     let (w, h) = s.strip_prefix("map_")?.split_once('x')?;
     let m = (w.parse().ok()?, h.parse().ok()?);
-    l.maps.contains(&m).then_some(Kind::Map(m.0, m.1))
+    l.maps.contains(&m).then_some(Kind::Map)
 }
 
 /// Path of the made file for `name`, made on the first request.
@@ -186,30 +187,83 @@ unsafe fn file_for(via: Via, name: *const u8) -> Option<Vec<u8>> {
     if let Some(done) = cache.made.get(&key) {
         return done.clone();
     }
-    let res = make(via, name, &k, l).and_then(|data| {
-        let rel = String::from_utf8_lossy(&key).into_owned();
-        let path = cache.dir.join(&rel);
+    if let Kind::Map = k {
+        make_maps(cache, via, l);
+        return cache.made.get(&key).cloned().flatten();
+    }
+    let res = make(via, name, &k, l).and_then(|data| cache.store(&key, &data));
+    let out = done(&key, res);
+    cache.made.insert(key, out.clone());
+    out
+}
+
+impl Cache {
+    /// `data` written to `mods\qol\wide\<key>`; its NUL-terminated ANSI path.
+    fn store(&self, key: &[u8], data: &[u8]) -> Result<Vec<u8>, String> {
+        let rel = String::from_utf8_lossy(key).into_owned();
+        let path = self.dir.join(&rel);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
         }
         std::fs::write(&path, data).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut ansi = cache.dir_ansi.clone();
-        ansi.extend_from_slice(&key);
+        let mut ansi = self.dir_ansi.clone();
+        ansi.extend_from_slice(key);
         if ansi.len() >= MAX_PATH {
             return Err("path too long".into());
         }
         ansi.push(0);
         Ok(ansi)
-    });
-    let out = match res {
+    }
+}
+
+/// The path of a made file, or None with the failure logged.
+fn done(key: &[u8], res: Result<Vec<u8>, String>) -> Option<Vec<u8>> {
+    match res {
         Ok(p) => Some(p),
         Err(e) => {
-            log::write("qol", &format!("widescreen: {} not made ({e}), original file used", String::from_utf8_lossy(&key)));
+            log::write("qol", &format!("widescreen: {} not made ({e}), original file used", String::from_utf8_lossy(key)));
             None
         }
+    }
+}
+
+/// Every overview map of the layout: the master read once, all sizes resampled together, then encoded and written
+/// in parallel; each one entered in the cache (None when it failed).
+unsafe fn make_maps(cache: &mut Cache, via: Via, l: &Layout) {
+    let keys: Vec<Vec<u8>> = l.maps.iter().map(|&(w, h)| format!("images\\wide\\map_{w}x{h}.bmp").into_bytes()).collect();
+    let start = std::time::Instant::now();
+    let maps = read(via, b"images/Vollansichtskarte.bmp\0".as_ptr())
+        .and_then(|b| Bmp::parse(&b))
+        .and_then(|m| resample_all(&m, &l.maps));
+    let maps = match maps {
+        Ok(maps) => maps,
+        Err(e) => {
+            for key in keys {
+                let out = done(&key, Err(e.clone()));
+                cache.made.insert(key, out);
+            }
+            return;
+        }
     };
-    cache.made.insert(key, out.clone());
-    out
+    let resampled = start.elapsed();
+    let store = &*cache;
+    let paths = parallel(maps.iter().zip(&keys).collect(), |(m, key)| store.store(key, &m.encode()));
+    let mut count = 0;
+    for (key, res) in keys.into_iter().zip(paths) {
+        let out = done(&key, res.unwrap_or_else(|| Err("not run".into())));
+        count += out.is_some() as usize;
+        cache.made.insert(key, out);
+    }
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    log::write(
+        "qol",
+        &format!(
+            "widescreen: {count} of {} overview maps made in {} ms (resampled in {} ms), {threads} threads",
+            l.maps.len(),
+            start.elapsed().as_millis(),
+            resampled.as_millis()
+        ),
+    );
 }
 
 /// Whole file through the previous archiver entry of `via`.
@@ -264,10 +318,8 @@ unsafe fn make(via: Via, name: *const u8, k: &Kind, l: &Layout) -> Result<Vec<u8
             let e = Bmp::parse(&read(via, b"images/HauptscreenE1280.bmp\0".as_ptr())?)?;
             Ok(carving(&e, h - 600).encode())
         }
-        Kind::Map(w, h) => {
-            let m = Bmp::parse(&read(via, b"images/Vollansichtskarte.bmp\0".as_ptr())?)?;
-            Ok(resample(&m, w as usize, h as usize)?.encode())
-        }
+        // Made all together by make_maps.
+        Kind::Map => Err("overview map".into()),
     }
 }
 
@@ -574,47 +626,128 @@ fn taps(src: usize, dst: usize) -> Vec<(usize, Vec<f32>)> {
         .collect()
 }
 
-/// 8-bit picture resized to `nw` x `nh`: filtered in RGB, each result mapped to the nearest palette colour (looked
-/// up once per 6-bit-per-channel colour).
-fn resample(m: &Bmp, nw: usize, nh: usize) -> Result<Bmp, String> {
+/// Output rows per job of [`resample_all`].
+const BAND: usize = 32;
+
+/// The 8-bit picture resized to every size of `sizes` at once, in bands of [`BAND`] rows spread over all cores:
+/// filtered in RGB along x, then along y (separable tent filter of [`taps`]), each result mapped to the nearest
+/// palette colour, looked up once per 6-bit-per-channel colour in a table shared by all sizes and threads.
+fn resample_all(m: &Bmp, sizes: &[(u32, u32)]) -> Result<Vec<Bmp>, String> {
     let n = (m.pal.len() / 4).min(256);
-    if n == 0 || nw == 0 || nh == 0 {
-        return Err("no palette or empty size".into());
+    if n == 0 || m.w == 0 || m.h == 0 {
+        return Err("no palette or empty picture".into());
     }
-    let rgb: Vec<[f32; 3]> = (0..256)
+    if sizes.iter().any(|&(w, h)| w == 0 || h == 0) {
+        return Err("empty size".into());
+    }
+    let rgb: Vec<[f32; 3]> = (0..n)
         .map(|i| {
-            let p = &m.pal[4 * i.min(n - 1)..];
+            let p = &m.pal[4 * i..];
             [p[2] as f32, p[1] as f32, p[0] as f32]
         })
         .collect();
-    let (tx, ty) = (taps(m.w, nw), taps(m.h, nh));
-    let mut near = vec![u16::MAX; 1 << 18];
-    let mut px = vec![0u8; nw * nh];
-    let mut row = vec![[0f32; 3]; nw];
-    for (y, (sy0, wy)) in ty.iter().enumerate() {
-        row.iter_mut().for_each(|c| *c = [0.0; 3]);
-        for (j, &fy) in wy.iter().enumerate() {
-            let src = &m.px[(sy0 + j) * m.w..(sy0 + j + 1) * m.w];
-            for (acc, (sx0, wx)) in row.iter_mut().zip(&tx) {
-                for (k, &fx) in wx.iter().enumerate() {
-                    let c = &rgb[src[sx0 + k] as usize];
-                    let f = fx * fy;
-                    acc[0] += c[0] * f;
-                    acc[1] += c[1] * f;
-                    acc[2] += c[2] * f;
-                }
-            }
-        }
-        for (x, acc) in row.iter().enumerate() {
-            let q = |v: f32| (v.round().clamp(0.0, 255.0) as usize) >> 2;
-            let key = q(acc[0]) << 12 | q(acc[1]) << 6 | q(acc[2]);
-            if near[key] == u16::MAX {
-                let c = [(key >> 12) * 4 + 2, (key >> 6 & 63) * 4 + 2, (key & 63) * 4 + 2].map(|v| v as f32);
-                let d = |p: &[f32; 3]| (p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2) + (p[2] - c[2]).powi(2);
-                near[key] = (0..n).min_by(|&a, &b| d(&rgb[a]).total_cmp(&d(&rgb[b]))).unwrap_or(0) as u16;
-            }
-            px[y * nw + x] = near[key] as u8;
+    let near: Vec<AtomicU16> = (0..1 << 18).map(|_| AtomicU16::new(u16::MAX)).collect();
+    let taps: Vec<_> = sizes.iter().map(|&(w, h)| (taps(m.w, w as usize), taps(m.h, h as usize))).collect();
+    let mut px: Vec<Vec<u8>> = sizes.iter().map(|&(w, h)| vec![0u8; w as usize * h as usize]).collect();
+    // Largest sizes first (sizes are sorted), so the last jobs left are small ones.
+    let mut jobs = Vec::new();
+    for (i, p) in px.iter_mut().enumerate().rev() {
+        let nw = sizes[i].0 as usize;
+        for (b, out) in p.chunks_mut(nw * BAND).enumerate() {
+            jobs.push((i, b * BAND, out));
         }
     }
-    Ok(Bmp { w: nw, h: nh, pal: m.pal.clone(), px })
+    parallel(jobs, |(i, y0, out)| band(m, &rgb, &near, &taps[i].0, &taps[i].1, y0, out));
+    Ok(sizes.iter().zip(px).map(|(&(w, h), px)| Bmp { w: w as usize, h: h as usize, pal: m.pal.clone(), px }).collect())
+}
+
+/// Rows `y0..` of one size into `out` (whole rows of `tx.len()` pixels): the source rows they need filtered along x
+/// first, then each output row along y.
+fn band(
+    m: &Bmp,
+    rgb: &[[f32; 3]],
+    near: &[AtomicU16],
+    tx: &[(usize, Vec<f32>)],
+    ty: &[(usize, Vec<f32>)],
+    y0: usize,
+    out: &mut [u8],
+) {
+    let nw = tx.len();
+    let rows = &ty[y0..y0 + out.len() / nw];
+    let s0 = rows.iter().map(|r| r.0).min().unwrap_or(0);
+    let s1 = rows.iter().map(|r| r.0 + r.1.len()).max().unwrap_or(s0);
+    let mut hx = vec![[0f32; 3]; (s1 - s0) * nw];
+    for (sy, dst) in (s0..s1).zip(hx.chunks_exact_mut(nw)) {
+        let src = &m.px[sy * m.w..(sy + 1) * m.w];
+        for (acc, (sx0, wx)) in dst.iter_mut().zip(tx) {
+            let mut a = [0f32; 3];
+            for (&s, &f) in src[*sx0..].iter().zip(wx) {
+                let c = &rgb[(s as usize).min(rgb.len() - 1)];
+                a[0] += c[0] * f;
+                a[1] += c[1] * f;
+                a[2] += c[2] * f;
+            }
+            *acc = a;
+        }
+    }
+    let mut row = vec![[0f32; 3]; nw];
+    for ((sy0, wy), dst) in rows.iter().zip(out.chunks_exact_mut(nw)) {
+        row.fill([0.0; 3]);
+        for (j, &f) in wy.iter().enumerate() {
+            let src = &hx[(sy0 + j - s0) * nw..(sy0 + j - s0 + 1) * nw];
+            for (acc, c) in row.iter_mut().zip(src) {
+                acc[0] += c[0] * f;
+                acc[1] += c[1] * f;
+                acc[2] += c[2] * f;
+            }
+        }
+        for (o, acc) in dst.iter_mut().zip(&row) {
+            *o = nearest(acc, rgb, near);
+        }
+    }
+}
+
+/// Palette index nearest to an RGB colour, through the 6-bit-per-channel table `near` (u16::MAX = not looked up yet;
+/// threads that look up the same colour store the same index).
+fn nearest(acc: &[f32; 3], rgb: &[[f32; 3]], near: &[AtomicU16]) -> u8 {
+    let q = |v: f32| (v.round().clamp(0.0, 255.0) as usize) >> 2;
+    let key = q(acc[0]) << 12 | q(acc[1]) << 6 | q(acc[2]);
+    let known = near[key].load(Ordering::Relaxed);
+    if known != u16::MAX {
+        return known as u8;
+    }
+    let c = [(key >> 12) * 4 + 2, (key >> 6 & 63) * 4 + 2, (key & 63) * 4 + 2].map(|v| v as f32);
+    let (mut best, mut dist) = (0, f32::INFINITY);
+    for (i, p) in rgb.iter().enumerate() {
+        let d = (p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2) + (p[2] - c[2]).powi(2);
+        if d < dist {
+            (best, dist) = (i, d);
+        }
+    }
+    near[key].store(best as u16, Ordering::Relaxed);
+    best as u8
+}
+
+/// `f` on every job, on as many threads as the machine has logical cores (the calling thread one of them); results
+/// in job order (None = not run, which does not happen: the calling thread works until the queue is empty).
+fn parallel<T: Send, R: Send>(jobs: Vec<T>, f: impl Fn(T) -> R + Sync) -> Vec<Option<R>> {
+    let count = jobs.len();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(count.max(1));
+    let queue = Mutex::new(jobs.into_iter().enumerate());
+    let results: Mutex<Vec<Option<R>>> = Mutex::new((0..count).map(|_| None).collect());
+    let work = || loop {
+        let Some((i, job)) = queue.lock().ok().and_then(|mut q| q.next()) else { break };
+        let r = f(job);
+        if let Ok(mut v) = results.lock() {
+            v[i] = Some(r);
+        }
+    };
+    std::thread::scope(|s| {
+        for _ in 1..threads {
+            // A thread that cannot be started leaves its jobs to the others.
+            let _ = std::thread::Builder::new().spawn_scoped(s, work);
+        }
+        work();
+    });
+    results.into_inner().unwrap_or_else(|e| e.into_inner())
 }
