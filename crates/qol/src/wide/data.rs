@@ -8,8 +8,8 @@
 //!   `scripts\accelMap.ini`: + SCREEN / ANIM of the overview map per preset; `scripts\scrollmaps.ini`: + TEXLIST30000
 //!   ids of the overview maps (only listed textures are loaded)
 //!
-//! `arc_CreateFile` / `arc_CreateMemMapped` of `archiver.dll` are detoured, and in P3 `cpr_OpenFile` (own body there,
-//! in P2 it calls `arc_CreateFile`); chained after `localization.dll`, which loads first by name. A picture of the
+//! `arc_CreateFile` / `arc_CreateMemMapped` of `archiver.dll` are detoured, and `cpr_OpenFile` when it has its own
+//! body (original P3 build; in P2 and the replacement `archiver.dll` it calls `arc_CreateFile`); chained after `localization.dll`, which loads first by name. A picture of the
 //! layout found in the archive `mods\qol.cpr` (entries `<p2|p3>\images\wide\...`, made by `cprtool pack` from
 //! `dist-template/mods/qol/`, indexed once at start) is opened from it: a container of its own
 //! (`arc_CreateContainerEx(path, 0)` + `arc_AppendArchive`), as in `localization.dll`. Otherwise the first request
@@ -97,7 +97,8 @@ pub fn install(p: &mut Plan, base: Base) -> Result<(), String> {
     let t = p.detour(export("arc_CreateMemMapped")?, &PROLOGUE, mem_mapped as *const () as usize as u32)?;
     MEM_MAPPED.store(t, Ordering::Relaxed);
     let cpr = export("cpr_OpenFile")?;
-    if base == Base::P3 {
+    // Own body only in the original P3 build; elsewhere it calls the detoured `arc_CreateFile` export.
+    if p.check(cpr, &PROLOGUE_CPR).is_ok() {
         let t = p.detour(cpr, &PROLOGUE_CPR, cpr_open as *const () as usize as u32)?;
         CPR_OPEN.store(t, Ordering::Relaxed);
     }
