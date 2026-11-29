@@ -3,7 +3,7 @@ in the Steam editor; paste the text below it as that section's content. Lines ab
 are the guide settings.
 
 Title: Patrician 2 and Patrician 3 universal mod
-Description: Widescreen, 10 languages, quality-of-life fixes and smooth play on Mac (Apple Silicon), Linux, Steam Deck and Windows on ARM. Easy install, game files stay unchanged.
+Description: Widescreen, translations (Danish, English, Estonian, Finnish, German, Latvian, Lithuanian, Norwegian, Russian, Swedish), quality-of-life fixes and smooth play on Mac (Apple Silicon), Linux, Steam Deck and Windows on ARM. Easy install.
 
 === SECTION: Overview ===
 [b]Patrician mods[/b] is one free package for [b]Patrician II[/b] and [b]Patrician III[/b]. It adds widescreen, translations and many small improvements, and fixes several old bugs.
@@ -15,7 +15,7 @@ Its main focus: the game should run [b]smoothly on every computer[/b], not only 
 [*][b]Windows on ARM[/b] (Snapdragon laptops)
 [/list]
 
-Your game files are [b]not changed[/b]. Everything is applied in memory when the game starts. To remove the mod, delete its files and the game is original again.
+Only one game file is replaced: the music decoder [i]Win32\Mp3dec.asi[/i]. Everything else is applied in memory when the game starts.
 
 [b]Download:[/b] [url=https://github.com/bmx666/patrician-mods/releases]patrician-mods on GitHub[/url]
 
@@ -32,7 +32,7 @@ The version linked in this guide, [url=https://github.com/bmx666/patrician-ddraw
 [*]the option to leave the screen layout to the mod ([i]width=0[/i], [i]height=0[/i])
 [/list]
 
-The renderer is a [b]separate download[/b] and is [b]optional[/b]. The mod works with the original graphics library too.
+The renderer is a [b]separate download[/b]. On ARM computers you need it: without it the game stutters and lags. On a Windows PC it is optional.
 
 === SECTION: Supported games ===
 [table]
@@ -47,16 +47,27 @@ Other versions are detected and left alone, so nothing breaks.
 === SECTION: What you get ===
 [list]
 [*][b]Widescreen.[/b] Play at your screen size, for example 1920x1080. The top bar and the fast-travel map stretch to the new width.
-[*][b]Your language.[/b] Click a flag at the top left of the main menu: English, German, Danish, Norwegian, Swedish, Finnish, Estonian, Latvian, Lithuanian or Russian.
+[*][b]Your language.[/b] Click a flag at the top left of the main menu: Danish, English, Estonian, Finnish, German, Latvian, Lithuanian, Norwegian, Russian or Swedish.
 [*][b]Better controls.[/b] Scroll the map with [b]W A S D[/b]. Change the game speed with [b]+[/b] / [b]-[/b] or with the buttons under the top bar.
 [*][b]More information.[/b] The shipyard shows each ship's real speed in knots. The ship panel shows the current speed.
 [*][b]Readable building windows.[/b] You can make the background behind the texts less transparent (see "Settings").
 [*][b]Bug fixes.[/b] Music no longer keeps playing for minutes after a track change. Building sounds no longer get stuck in the tutorial. Patrician II no longer loses the gulls and potters. Long menu items in a translated Patrician III main menu now react to the mouse.
-[*][b]Smooth play on ARM computers.[/b] No more stutter and no more freeze on every music change on Apple Silicon and Windows on ARM.
+[*][b]Smooth play on ARM computers.[/b] No more freeze on every music change, less stutter, and smooth play together with the renderer and the optimized libraries.
 [*][b]Works with the P3Modding modloader.[/b] Both can be installed together.
 [/list]
 
-=== SECTION: Installation on Windows (PC and ARM) ===
+=== SECTION: Which libraries do I need? ===
+[table]
+[tr][th]Library[/th][th]Windows PC (x86 / x64), Linux, Steam Deck[/th][th]ARM: Mac with Apple Silicon, Windows on ARM[/th][/tr]
+[tr][td]Patrician mods (the zip)[/td][td]yes[/td][td]yes[/td][/tr]
+[tr][td]Renderer ddraw_Dll.dll (patrician-ddraw)[/td][td]optional[/td][td][b]needed[/b], without it the game lags[/td][/tr]
+[tr][td]optional\AIM.dll and optional\archiver.dll[/td][td]optional, small speed-up[/td][td][b]recommended[/b], noticeably faster[/td][/tr]
+[tr][td]Win32\Mp3dec.asi (installed with the zip)[/td][td]the original works fine too, ours is a bit faster[/td][td][b]needed[/b], stops the freeze on music change[/td][/tr]
+[/table]
+
+[b]AIM.dll[/b] (images) and [b]archiver.dll[/b] (game archives) in the [i]optional[/i] folder are our rewritten versions of the game's own libraries, with optimizations. On a Windows PC the original ones work fine.
+
+=== SECTION: Installation on Windows ===
 [olist]
 [*]Download the zip from the [url=https://github.com/bmx666/patrician-mods/releases]Releases page[/url].
 [*]Open the game folder. On Steam: right-click the game, [b]Manage[/b] > [b]Browse local files[/b].
@@ -64,42 +75,43 @@ Other versions are detected and left alone, so nothing breaks.
 [*]Start the game as usual.
 [/olist]
 
-[b]Windows on ARM:[/b] nothing extra to do. The mod detects the x86 emulation and turns on the speed-up by itself.
+[b]Windows on ARM:[/b] also install the renderer and the optimized libraries (see the sections below).
 
-=== SECTION: Installation on Linux and Steam Deck ===
-Proton and Wine use their own copy of [i]winmm.dll[/i], so the mod would not load without one extra step.
-
+=== SECTION: Installation on Linux, Steam Deck and Mac ===
 [olist]
-[*]Extract the zip into the game folder, as on Windows.
-[*]In Steam, right-click the game > [b]Properties[/b] > [b]General[/b] > [b]Launch options[/b], and enter:
-[code]WINEDLLOVERRIDES="winmm=n,b" %command%[/code]
-[*]Start the game.
+[*]Extract the zip into the game folder, as on Windows. On Mac: the game folder inside your CrossOver bottle (or Game Porting Toolkit prefix).
+[*]Start the game as usual.
+[*]Check that the file [i]mods\loader.log[/i] appeared in the game folder. If it did, the mod works.
 [/olist]
 
-[b]Other Wine launchers[/b] (Lutris, Heroic, Bottles): either add the same [i]winmm[/i] override as [b]native, builtin[/b] in the Wine settings ([i]winecfg[/i] > Libraries), or start the game with [b]patrician-launcher.exe[/b] from the zip instead of the game's exe.
-
-=== SECTION: Installation on Mac (Apple Silicon) ===
-[olist]
-[*]Extract the zip into the game folder inside your CrossOver bottle (or Game Porting Toolkit prefix).
-[*]Start the game with [b]patrician-launcher.exe[/b] instead of the game's exe. In CrossOver you can add it as a new launcher in the bottle.
-[*]Alternative: add the library override [i]winmm[/i] = [b]native, builtin[/b] in the bottle's Wine configuration, then start the game as usual.
-[/olist]
-
-[b]Tips for Mac:[/b]
+[b]No mods\loader.log?[/b] Then Wine uses its own copy of [i]winmm.dll[/i]. Try one of these:
 [list]
-[*]Use the [b]D3DMetal[/b] graphics backend (CrossOver: bottle settings > Graphics). DXVK is very slow with this game.
-[*]The speed-up for Apple Silicon is turned on automatically.
-[*]If you use the new renderer, set [i]exact_blend=0[/i] in [i]high_res.ini[/i] for faster drawing. If the game becomes slower with the new renderer, put your backed-up original [i]ddraw_Dll.dll[/i] back.
+[*][b]Steam (Proton):[/b] right-click the game > [b]Properties[/b] > [b]General[/b] > [b]Launch options[/b], and enter:
+[code]WINEDLLOVERRIDES="winmm=n,b" %command%[/code]
+[*][b]CrossOver, Lutris, Heroic, Bottles, Wine:[/b] in the Wine configuration ([i]winecfg[/i] > Libraries), add [i]winmm[/i] and set it to [b]native, builtin[/b].
+[*][b]Alternative:[/b] start the game with [b]patrician-launcher.exe[/b] from the zip instead of the game's exe.
 [/list]
 
-=== SECTION: Optional: the new graphics renderer ===
+[b]Mac:[/b] also install the renderer and the optimized libraries (see the sections below). Use the [b]D3DMetal[/b] graphics backend (CrossOver: bottle settings > Graphics). DXVK is very slow with this game.
+
+=== SECTION: Installing the renderer (needed on ARM) ===
 [olist]
 [*]In the game folder, copy [i]ddraw_Dll.dll[/i] somewhere safe (this is your backup).
 [*]Download the zip from [url=https://github.com/bmx666/patrician-ddraw/releases]patrician-ddraw[/url] and extract it into the game folder.
-[*]Open [i]high_res.ini[/i] with Notepad and set [i]width=0[/i] and [i]height=0[/i], so the mod controls the widescreen size.
+[*]Open [i]high_res.ini[/i] with Notepad and set [i]width=0[/i] and [i]height=0[/i], so the mod controls the widescreen size. On Apple Silicon also set [i]exact_blend=0[/i] for faster drawing.
 [/olist]
 
 To go back, copy your backed-up [i]ddraw_Dll.dll[/i] into the game folder again.
+
+=== SECTION: Installing the optimized libraries (recommended on ARM) ===
+[olist]
+[*]In the game folder, copy [i]AIM.dll[/i] and [i]archiver.dll[/i] somewhere safe (in Patrician II the archive library is called [i]Archiver.dll[/i]).
+[*]Copy [i]AIM.dll[/i] and [i]archiver.dll[/i] from the [i]optional[/i] folder into the game folder and allow replacing.
+[/olist]
+
+To go back, copy your backups into the game folder again.
+
+The new [i]AIM.dll[/i] can also read PNG pictures, scale them smoothly and load your own textures from [i]mods\textures\[/i].
 
 === SECTION: Settings ===
 All settings are in [b]mods\settings.ini[/b] in the game folder. Open it with Notepad, change the value and save. Everything is on by default.
@@ -120,28 +132,33 @@ You can also change the widescreen size in the game: with the third resolution s
 === SECTION: Which files are in the package ===
 [table]
 [tr][th]File[/th][th]What it does[/th][/tr]
-[tr][td]winmm.dll[/td][td]loads the mods when the game starts (Windows)[/td][/tr]
-[tr][td]patrician-launcher.exe[/td][td]starts the game with the mods, for Wine and Mac[/td][/tr]
+[tr][td]winmm.dll[/td][td]loads the mods when the game starts[/td][/tr]
+[tr][td]patrician-launcher.exe[/td][td]alternative way to start the game with the mods, if Wine ignores winmm.dll[/td][/tr]
 [tr][td]mods\qol.dll[/td][td]widescreen, controls, ship speed, bug fixes[/td][/tr]
 [tr][td]mods\localization.dll and mods\localization\[/td][td]translations[/td][/tr]
-[tr][td]mods\nosmc.dll[/td][td]speed-up for Apple Silicon and other ARM computers[/td][/tr]
-[tr][td]Win32\Mp3dec.asi[/td][td]faster music decoder (no freeze on music change on Mac)[/td][/tr]
+[tr][td]mods\nosmc.dll[/td][td]speed-up for ARM computers when the original AIM.dll is used[/td][/tr]
+[tr][td]Win32\Mp3dec.asi[/td][td]faster music decoder, replaces the original (no freeze on music change on ARM)[/td][/tr]
 [tr][td]Win32\Aacdec.asi[/td][td]lets the game also play .aac music files[/td][/tr]
-[tr][td]optional\[/td][td]test replacements, not installed (see below)[/td][/tr]
+[tr][td]optional\AIM.dll, optional\archiver.dll[/td][td]optimized libraries, not installed automatically (see above)[/td][/tr]
 [/table]
 
-[b]For advanced users:[/b] the [i]optional[/i] folder has a replacement image library [i]AIM.dll[/i] (PNG support, smooth scaling, your own textures from [i]mods\textures\[/i]) and a replacement archive reader [i]archiver.dll[/i]. They are not needed to play. To try one, back up the game's file and copy the replacement over it.
-
 === SECTION: Update and uninstall ===
-[b]Update:[/b] close the game and extract the new zip into the same folder. If you changed [i]mods\settings.ini[/i], save a copy first.
+[b]Update:[/b] close the game and extract the new zip into the same folder. If you changed [i]mods\settings.ini[/i], save a copy first. If you use the optimized libraries, copy them from [i]optional[/i] again.
 
-[b]Uninstall:[/b] delete [i]winmm.dll[/i], [i]patrician-launcher.exe[/i], [i]Win32\Aacdec.asi[/i] and the folders [i]mods[/i] and [i]licenses[/i]. Then restore the original [i]Win32\Mp3dec.asi[/i]: on Steam, right-click the game > [b]Properties[/b] > [b]Installed Files[/b] > [b]Verify integrity of game files[/b].
-
-On Linux and Steam Deck, also remove the launch option.
+[b]Uninstall:[/b]
+[olist]
+[*]Delete [i]winmm.dll[/i], [i]patrician-launcher.exe[/i], [i]Win32\Aacdec.asi[/i] and the folders [i]mods[/i], [i]optional[/i] and [i]licenses[/i].
+[*]Put back your backups of [i]ddraw_Dll.dll[/i], [i]AIM.dll[/i] and [i]archiver.dll[/i], if you replaced them.
+[*]Restore the original [i]Win32\Mp3dec.asi[/i]: on Steam, right-click the game > [b]Properties[/b] > [b]Installed Files[/b] > [b]Verify integrity of game files[/b]. On GOG, reinstall or repair the game in GOG Galaxy.
+[*]On Linux, Steam Deck and Mac, also remove the [i]winmm[/i] launch option or override, if you added it.
+[/olist]
 
 === SECTION: Help and bug reports ===
 [b]Did the mod load?[/b]
-Open [i]mods\loader.log[/i] in the game folder. It lists the game, the loaded mods and every feature as [i]on[/i] or [i]skipped[/i]. If the file is missing on Linux or Mac, the [i]winmm[/i] override or the launcher was not used.
+Open [i]mods\loader.log[/i] in the game folder. It lists the game, the loaded mods and every feature as [i]on[/i] or [i]skipped[/i]. If the file is missing on Linux, Steam Deck or Mac, see "No mods\loader.log?" in the installation section.
+
+[b]The game lags on a Mac or Windows on ARM.[/b]
+Check that the renderer and the optimized libraries are installed (see "Which libraries do I need?").
 
 [b]The main menu still has black bars.[/b]
 That is normal: menus keep their original size. Choose the third resolution in the game options, then start or load a game.

@@ -1,6 +1,6 @@
 # Patrician mods
 
-Quality-of-life mods, widescreen and translations for **Patrician II** (GOG) and **Patrician III** (GOG and Steam). The game files stay unchanged: everything is applied in memory when the game starts.
+Quality-of-life mods, widescreen and translations for **Patrician II** (GOG) and **Patrician III** (GOG and Steam). Only the game's music decoder `Win32\Mp3dec.asi` is replaced. Everything else is applied in memory when the game starts.
 
 > **Early test version.** If something goes wrong, please [open an issue](https://github.com/bmx666/patrician-mods/issues) and attach `mods\loader.log` from the game folder.
 
@@ -15,7 +15,20 @@ Quality-of-life mods, widescreen and translations for **Patrician II** (GOG) and
 <details>
 <summary>Playing on macOS, Linux or Steam Deck (Wine, CrossOver, Proton)?</summary>
 
-Wine uses its own `winmm.dll` instead of the one from the zip. Either start the game with `patrician-launcher.exe`, or set the DLL override `winmm` to *native, builtin* (`winecfg` → Libraries, or `WINEDLLOVERRIDES="winmm=n,b"`).
+Install the same way and start the game as usual: `winmm.dll` from the zip loads the mods. Check that `mods\loader.log` appears in the game folder after the start.
+
+If it does not, Wine is using its own `winmm.dll`. Set the DLL override `winmm` to *native, builtin* (`winecfg` → Libraries, or `WINEDLLOVERRIDES="winmm=n,b"`). As an alternative, start the game with `patrician-launcher.exe` from the zip.
+
+</details>
+
+<details>
+<summary>Playing on an ARM computer (Mac with Apple Silicon, Windows on ARM)?</summary>
+
+The game runs there through an x86 translator, and the original graphics and image libraries are slow under it. For smooth play:
+
+1. **Install the renderer** `ddraw_Dll.dll` from [patrician-ddraw](https://github.com/bmx666/patrician-ddraw/releases). Without it the game stutters and lags. Back up the game's `ddraw_Dll.dll` first.
+2. **Install `AIM.dll` and `archiver.dll` from the `optional` folder** of the zip (see *For advanced users* below). They are rewritten with optimizations and are noticeably faster on ARM.
+3. `Win32\Mp3dec.asi` from the zip is already installed. It stops the freeze on every music change.
 
 </details>
 
@@ -39,16 +52,16 @@ Any other version is detected and left alone. The skipped features are listed in
 
 </details>
 
-The graphics renderer `ddraw_dll.dll` is not part of this package. Get it from [patrician-ddraw](https://github.com/bmx666/patrician-ddraw/releases) if you want it.
+The graphics renderer `ddraw_Dll.dll` is not part of this package. Get it from [patrician-ddraw](https://github.com/bmx666/patrician-ddraw/releases). It is needed on ARM computers and optional on a Windows PC.
 
 ## What you get
 
 - **Widescreen.** Play at your screen size, for example 1920×1080. The top bar and the fast-travel map fit the new width.
-- **Your language.** Pick a flag at the top left of the main menu. Available: English, German, Danish, Norwegian, Swedish, Finnish, Estonian, Latvian, Lithuanian and Russian.
+- **Your language.** Pick a flag at the top left of the main menu. Available: Danish, English, Estonian, Finnish, German, Latvian, Lithuanian, Norwegian, Russian and Swedish.
 - **Better controls.** Scroll with W A S D. Change the game speed with `+` / `-` or with the buttons under the top bar.
 - **More information.** The shipyard shows each ship's real speed in knots. The ship panel shows the current speed.
 - **Fixes of original bugs.** Music no longer keeps playing for minutes after a track change. Building sounds no longer get stuck in the tutorial. Patrician II no longer loses the gulls and potters. In Patrician III, long menu items in a translated main menu now light up and react to the mouse over their whole width. Several smaller fixes are included.
-- **Smooth play on Apple Silicon.** No more stutter on Macs with M-series chips and other ARM computers.
+- **Smooth play on ARM computers.** Less stutter on Macs with M-series chips and on Windows on ARM. Together with the renderer and the optimized libraries from `optional\`, the game runs smoothly there.
 
 ## Settings
 
@@ -70,7 +83,7 @@ You can also pick the widescreen size in the game: with the third resolution sel
 
 **To update**, close the game and extract the new zip into the same folder. If you changed `mods\settings.ini`, save a copy first.
 
-**To uninstall**, delete `winmm.dll`, `patrician-launcher.exe`, `Win32\Aacdec.asi` and the `mods` and `licenses` folders. Then restore the original `Win32\Mp3dec.asi` from the game installer.
+**To uninstall**, delete `winmm.dll`, `patrician-launcher.exe`, `Win32\Aacdec.asi` and the `mods`, `optional` and `licenses` folders. Then restore the original `Win32\Mp3dec.asi` from the game installer, and your backups of `AIM.dll`, `archiver.dll` and `ddraw_Dll.dll` if you replaced them.
 
 ## Help
 
@@ -80,7 +93,7 @@ Menus keep their original size. Choose the third resolution in the game options,
 
 **Did the mods load?**
 
-Open `mods\loader.log`. It is written at every start and lists the game, the loaded mods and every feature as `on` or `skipped`.
+Open `mods\loader.log`. It is written at every start and lists the game, the loaded mods and every feature as `on` or `skipped`. No file under Wine, CrossOver or Proton: set the `winmm` override or use `patrician-launcher.exe` (see [Install](#install)).
 
 **Something looks wrong or the game crashed.**
 
@@ -89,16 +102,18 @@ Open `mods\loader.log`. It is written at every start and lists the game, the loa
 <details>
 <summary><strong>For advanced users</strong></summary>
 
-### Test replacements in `optional\`
+### Optimized libraries in `optional\`
 
-Not installed by default. To try one, back up the game's file and copy the replacement over it. To go back, restore the backup.
+Rewritten versions of the game's own libraries, with optimizations. Not installed by default. To install one, back up the game's file and copy the replacement over it. To go back, restore the backup.
 
-- **`optional\AIM.dll`** replaces the game's image decoder. It also reads PNG, scales pictures smoothly, and does not need the Apple Silicon fix. It also loads your own textures from `mods\textures\`: `mods\textures\images\town.png` replaces `images\town.bmp`. Settings are under `[aim]` in `mods\settings.ini`.
+On ARM computers they are recommended: the game is noticeably faster with them. On a Windows PC the original libraries work fine. These give a small speed-up.
+
+- **`optional\AIM.dll`** replaces the game's image decoder. It also reads PNG, scales pictures smoothly, and does not need the Apple Silicon fix (`nosmc`). It also loads your own textures from `mods\textures\`: `mods\textures\images\town.png` replaces `images\town.bmp`. Settings are under `[aim]` in `mods\settings.ini`.
 - **`optional\archiver.dll`** replaces the game's archive reader (`Archiver.dll` in Patrician II).
 
 ### Sound decoders
 
-`Win32\Mp3dec.asi` replaces the game's MP3 decoder with a faster one. Without it, the game freezes on every music change on Apple Silicon. `Win32\Aacdec.asi` lets the game play `.aac` files wherever it asks for `.mp3`.
+`Win32\Mp3dec.asi` replaces the game's MP3 decoder with a faster one. Without it, the game freezes on every music change on ARM computers. On a Windows PC the original decoder works fine too. `Win32\Aacdec.asi` lets the game play `.aac` files wherever it asks for `.mp3`.
 
 ### Translations
 
