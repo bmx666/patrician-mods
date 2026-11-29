@@ -5,7 +5,8 @@
 //! archive `mods\localization\<lang>.cpr`, entries `p2\...` / `p3\...`, and the loose folder
 //! `mods\localization\<lang>\<p2|p3>\`, which wins) replace the game files of the same name ([`res`]);
 //! in P2 GOG and P3 GOG also the font charset, the texts of the executable ([`exe`], in P3 with the tool tips) and
-//! their grammar ([`grammar`]). Language selector on the main menu ([`menu`]).
+//! their grammar ([`grammar`]); for `en` only the texts of the executable (name corrections, no charset, no grammar).
+//! Language selector on the main menu ([`menu`]).
 
 use pcore::game::{Base, Game};
 use pcore::hook::Plan;
@@ -50,18 +51,17 @@ pub extern "C" fn start() -> u32 {
         Ok(msg) => log::write(TAG, &format!("resources: on ({msg})")),
         Err(e) => log::write(TAG, &format!("resources: skipped, {e}")),
     }
-    if lang != DEFAULT_LANG {
-        let forms = grammar(&lang, base);
-        match exe::install(&lang, &pack, forms, base) {
-            Ok(msg) => log::write(TAG, &format!("exe: on ({msg})")),
-            Err(e) => log::write(TAG, &format!("exe: skipped, {e}")),
-        }
-        if base == Base::P3 {
-            let mut plan = Plan::new();
-            match exe::tooltips(&mut plan).and_then(|n| plan.commit().map(|k| (n, k))) {
-                Ok((n, k)) => log::write(TAG, &format!("tooltips: on ({n} strings, {k} patches)")),
-                Err(e) => log::write(TAG, &format!("tooltips: skipped, {e}")),
-            }
+    // English: no grammar hooks; its `exe\` only corrects names of the original texts
+    let forms = lang != DEFAULT_LANG && grammar(&lang, base);
+    match exe::install(&lang, &pack, forms, base) {
+        Ok(msg) => log::write(TAG, &format!("exe: on ({msg})")),
+        Err(e) => log::write(TAG, &format!("exe: skipped, {e}")),
+    }
+    if base == Base::P3 && lang != DEFAULT_LANG {
+        let mut plan = Plan::new();
+        match exe::tooltips(&mut plan).and_then(|n| plan.commit().map(|k| (n, k))) {
+            Ok((n, k)) => log::write(TAG, &format!("tooltips: on ({n} strings, {k} patches)")),
+            Err(e) => log::write(TAG, &format!("tooltips: skipped, {e}")),
         }
     }
     let mut plan = Plan::new();

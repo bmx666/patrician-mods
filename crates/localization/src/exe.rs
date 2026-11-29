@@ -1,7 +1,7 @@
 //! Texts inside `Patrician 2.exe` (GOG) and `Patrician3.exe` (GOG 1.1) (port of patrician2 / patrician3
 //! `tools/exepatch.js` steps 1 / 2 / 2n, applied in memory at start): `exe\` of the language ([`Pack`])
 //! - `charset.bin`: font charset (byte of the language codepage per glyph cell, no NUL), matching the `.aim` fonts of
-//!   the language. The game keeps the charset pointer next to every static copy of the original charset
+//!   the language; optional (missing = the original charset stays, e.g. `en`). The game keeps the charset pointer next to every static copy of the original charset
 //!   string (one per module: P2 128 bytes, P3 118 bytes and 97 copies, then an aligned pointer to it); all of them
 //!   are redirected.
 //! - `*.tsv`: `<file offset hex>\t<english>\t<translation>` (`\n \t \r \\` escaped, `""` = empty, `#` comment). The
@@ -410,15 +410,18 @@ fn install_charset(img: &Image, cs: &[u8], lay: &Layout) -> Result<usize, String
 /// Apply `exe\` of the language for `base`. Ok = summary for the log.
 pub fn install(lang: &str, pack: &Pack, forms: bool, base: Base) -> Result<String, String> {
     let lay = layout(base);
-    let cs = pack.read("exe\\charset.bin").ok_or("no exe\\charset.bin")?;
-    if cs.is_empty() || cs.len() > 255 || cs.contains(&0) {
+    let cs = pack.read("exe\\charset.bin");
+    if cs.as_ref().is_some_and(|cs| cs.is_empty() || cs.len() > 255 || cs.contains(&0)) {
         return Err("exe\\charset.bin: 1..255 non-zero bytes expected".into());
     }
-    let img = image()?;
     let rev = reverse_codepage(codepage(lang));
     let mut n = Count::default();
     let mut res = HashMap::new();
     let lines = read_tsv(pack, &rev, forms, lay, &mut res, &mut n);
+    if cs.is_none() && lines.is_empty() && res.is_empty() {
+        return Err("no exe\\charset.bin, no exe\\*.tsv texts".into());
+    }
+    let img = image()?;
     // check against the untouched image first; refs of the start and of the bytes after each text
     let (lo, hi) = (img.rdata.va, img.data.va + img.data.size);
     let lines: Vec<Line> = lines
@@ -444,7 +447,10 @@ pub fn install(lang: &str, pack: &Pack, forms: bool, base: Base) -> Result<Strin
     let has = |v: u32| refs.contains_key(&v);
 
     let _guard = Unprotect::new(&[img.text, img.rdata, img.data])?;
-    let pointers = install_charset(&img, &cs, lay)?;
+    let charset = match &cs {
+        Some(cs) => format!("charset {} cells ({} pointers)", cs.len(), install_charset(&img, cs, lay)?),
+        None => "original charset".to_string(),
+    };
     for l in &lines {
         let len = l.en.len() as u32;
         let mut cap = len;
@@ -493,9 +499,8 @@ pub fn install(lang: &str, pack: &Pack, forms: bool, base: Base) -> Result<Strin
         let _ = TIPS.set(res);
     }
     Ok(format!(
-        "charset {} cells ({pointers} pointers), strings: {} in place, {} relocated, {} skipped, {} code refs left, \
-         {} table bases kept, {tips} resource strings",
-        cs.len(),
+        "{charset}, strings: {} in place, {} relocated, {} skipped, {} code refs left, {} table bases kept, \
+         {tips} resource strings",
         n.in_place,
         n.relocated,
         n.skipped,
