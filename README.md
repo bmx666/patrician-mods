@@ -59,7 +59,8 @@ Open `mods\settings.ini` in the game folder with Notepad, change the value and s
 | Choose the widescreen size | under `[display]`: `width=1920` and `height=1080`. Then select the third resolution in the game options. |
 | Keep the original 1280×1024 | under `[display]`: `width=0` and `height=0` |
 | Choose the language | under `[localization]`: `lang=ru` (or `en`, `de`, `sv`, …). The main menu flag does the same. |
-| Turn off a single feature | under `[qol]`, set it to `0`: `wasd`, `speed_keys`, `speed_plate`, `ship_speed`, `shipyard_knots`, `building_backdrop`, `widescreen` |
+| Turn off a single feature | under `[qol]`, set it to `0`: `wasd`, `speed_keys`, `speed_plate`, `ship_speed`, `shipyard_knots`, `widescreen` |
+| Make building window texts easier or harder to read | under `[qol]`: `building_backdrop_opacity=86`, any whole percent from 0 to 100 (higher = less of the interior picture shows through). Delete the line for the original look: 51 % in Patrician II, 63 % in Patrician III. |
 | Turn off the Apple Silicon speed-up | under `[nosmc]`: `enabled=0` |
 | Turn off all mods | under `[loader]`: `enabled=0` |
 

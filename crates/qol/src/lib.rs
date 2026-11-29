@@ -2,9 +2,10 @@
 //!
 //! Loaded by `winmm.dll`, `patrician-launcher.exe` or the P3Modding modloader, which call `start`. Every feature
 //! checks the original bytes at all its sites first and is skipped as a whole when they differ. Each feature has a
-//! key in `mods\settings.ini` `[qol]` (default 1 = on), except the fixes of original bugs, which are always on; the
-//! result of each one is written to `mods\loader.log`. The `archiver.dll` name lookup is fixed first
-//! ([`pcore::archiver`]): the widescreen files are served from disk, which broke it.
+//! key in `mods\settings.ini` `[qol]` (default 1 = on; `building_backdrop_opacity` = percent, missing = off), except
+//! the fixes of original bugs, which are always on; the result of each one is written to `mods\loader.log`. The
+//! `archiver.dll` name lookup is fixed first ([`pcore::archiver`]): the widescreen files are served from disk, which
+//! broke it.
 
 use pcore::game::{Base, Game};
 use pcore::hook::Plan;
@@ -39,7 +40,7 @@ const FEATURES: &[Feature] = &[
     Feature { key: "shipyard_knots", setting: true, what: "shipyard shows the real base speed in knots", games: BOTH, install: fixes::shipyard_knots },
     Feature { key: "campaign_speed", setting: false, what: "campaign starts with the game speed of the settings", games: &[Base::P2], install: fixes::campaign_speed },
     Feature { key: "ship_speed", setting: true, what: "ship panel speed in tenths of a knot", games: BOTH, install: fixes::ship_speed },
-    Feature { key: "building_backdrop", setting: true, what: "more opaque backdrop behind building window texts", games: &[Base::P2], install: ui::building_backdrop },
+    Feature { key: "building_backdrop_opacity", setting: false, what: "backdrop behind building window texts at the opacity of settings.ini", games: BOTH, install: ui::building_backdrop },
     Feature { key: "trade_route_dialog", setting: false, what: "wider trade route file dialog, large buttons", games: &[Base::P3], install: ui::trade_route_dialog },
     Feature { key: "wasd", setting: true, what: "WASD scrolls the town / sea map", games: BOTH, install: keys::wasd },
     Feature { key: "speed_keys", setting: true, what: "game speed hotkeys + / -", games: BOTH, install: keys::speed_keys },
