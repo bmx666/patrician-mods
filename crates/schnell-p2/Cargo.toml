@@ -1,0 +1,15 @@
+[package]
+name = "schnell-p2"
+description = "Drop-in replacement of SchnellTransfer.dll of Patrician II (multiplayer network layer), without MFC."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+schnell.workspace = true
+
+[lib]
+name = "schnelltransfer_p2"
+crate-type = ["cdylib"]

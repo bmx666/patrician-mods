@@ -130,6 +130,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "schnell"
+version = "0.2.0"
+
+[[package]]
+name = "schnell-p2"
+version = "0.2.0"
+dependencies = [
+ "schnell",
+]
+
+[[package]]
+name = "schnell-p3"
+version = "0.2.0"
+dependencies = [
+ "schnell",
+]
+
+[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

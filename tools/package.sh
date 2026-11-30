@@ -7,7 +7,8 @@
 #   mods/qol.cpr (widescreen pictures dist-template/mods/qol/<p2|p3>/images/wide/ packed by cprtool --lz, hidden files
 #   left out; skipped when the folder is missing: qol.dll then makes them at run time),
 #   Win32/Mp3dec.asi, Win32/Aacdec.asi, optional/AIM.dll, optional/archiver.dll,
-#   optional/VTO.dll, licenses/, LICENSE, README.md
+#   optional/VTO.dll, optional/P2/SchnellTransfer.dll, optional/P3/Schnelltransfer.dll, licenses/, LICENSE,
+#   README.md
 # Requires: Rust (target i686-pc-windows-gnu + the host target for cprtool), zig, cargo-zigbuild, zip.
 set -eu
 cd "$(dirname "$0")/.."
@@ -24,7 +25,7 @@ cargo build --release -p cprtool --target "$HOST"
 CPRTOOL=target/$HOST/release/cprtool
 
 rm -rf "$STAGE" "$STAGE.zip"
-mkdir -p "$STAGE/mods" "$STAGE/Win32" "$STAGE/optional" "$STAGE/licenses"
+mkdir -p "$STAGE/mods" "$STAGE/Win32" "$STAGE/optional/P2" "$STAGE/optional/P3" "$STAGE/licenses"
 cp "$OUT/winmm.dll" "$OUT/patrician-launcher.exe" "$STAGE/"
 cp "$OUT/qol.dll" "$OUT/localization.dll" "$OUT/nosmc.dll" "$STAGE/mods/"
 cp dist-template/mods/settings.ini "$STAGE/mods/"
@@ -47,6 +48,9 @@ cp "$OUT/aim.dll" "$STAGE/optional/AIM.dll"
 cp "$OUT/archiver.dll" "$STAGE/optional/archiver.dll"
 # Replacement event video player: not installed by default, copied over the game's VTO.dll by hand
 cp "$OUT/vto.dll" "$STAGE/optional/VTO.dll"
+# Replacement multiplayer network layer (one per game): not installed by default, copied over the game's by hand
+cp "$OUT/schnelltransfer_p2.dll" "$STAGE/optional/P2/SchnellTransfer.dll"
+cp "$OUT/schnelltransfer_p3.dll" "$STAGE/optional/P3/Schnelltransfer.dll"
 cp crates/asi-mp3/c/LICENSE.minimp3 "$STAGE/licenses/minimp3.txt"
 cp crates/asi-aac/faad3/COPYING "$STAGE/licenses/faad3-LGPL-2.1.txt"
 cp LICENSE README.md "$STAGE/"

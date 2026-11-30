@@ -1,0 +1,11 @@
+[package]
+name = "schnell"
+description = "Network layer of Patrician II / III multiplayer (SchnellTransfer.dll): LAN search, join, TCP messages; shared by the P2 and P3 replacements, with a simulated LAN for tests."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lib]
+path = "src/lib.rs"

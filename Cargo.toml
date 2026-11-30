@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/winmm", "crates/launcher", "crates/qol", "crates/localization", "crates/nosmc", "crates/aim", "crates/archiver", "crates/vto", "crates/aimcodec", "crates/asi", "crates/asi-mp3", "crates/asi-aac", "crates/cpr", "crates/cprtool"]
+members = ["crates/core", "crates/winmm", "crates/launcher", "crates/qol", "crates/localization", "crates/nosmc", "crates/aim", "crates/archiver", "crates/vto", "crates/schnell", "crates/schnell-p2", "crates/schnell-p3", "crates/aimcodec", "crates/asi", "crates/asi-mp3", "crates/asi-aac", "crates/cpr", "crates/cprtool"]
 
 [workspace.package]
 version = "0.2.0"
@@ -13,6 +13,7 @@ repository = "https://github.com/bmx666/patrician-mods"
 pcore = { path = "crates/core" }
 cpr = { path = "crates/cpr" }
 aimcodec = { path = "crates/aimcodec" }
+schnell = { path = "crates/schnell" }
 
 [profile.release]
 opt-level = 3
