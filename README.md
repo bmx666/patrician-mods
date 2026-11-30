@@ -26,7 +26,7 @@ If it does not, Wine is using its own `winmm.dll`. Set the DLL override `winmm` 
 
 The game runs there through an x86 translator, and the original graphics and image libraries are slow under it. For smooth play:
 
-1. **Install the renderer** `ddraw_Dll.dll` from [patrician-ddraw](https://github.com/bmx666/patrician-ddraw/releases). Without it the game stutters and lags. Back up the game's `ddraw_Dll.dll` first.
+1. **Install the renderer:** back up the game's `ddraw_Dll.dll`, then copy `optional\ddraw_Dll.dll` and `optional\high_res.ini` into the game folder. Without it the game stutters and lags. On a Mac with Apple Silicon, set `exact_blend=0` in `high_res.ini`.
 2. **Install `AIM.dll`, `archiver.dll` and `VTO.dll` from the `optional` folder** of the zip (see *For advanced users* below). They are rewritten with optimizations and are noticeably faster on ARM.
 3. `Win32\Mp3dec.asi` from the zip is already installed. It stops the freeze on every music change.
 
@@ -52,7 +52,7 @@ Any other version is detected and left alone. The skipped features are listed in
 
 </details>
 
-The graphics renderer `ddraw_Dll.dll` is not part of this package. Get it from [patrician-ddraw](https://github.com/bmx666/patrician-ddraw/releases). It is needed on ARM computers and optional on a Windows PC.
+The graphics renderer `optional\ddraw_Dll.dll` is not installed by default. It is needed on ARM computers and optional on a Windows PC.
 
 ## What you get
 
@@ -83,7 +83,7 @@ You can also pick the widescreen size in the game: with the third resolution sel
 
 **To update**, close the game and extract the new zip into the same folder. If you changed `mods\settings.ini`, save a copy first.
 
-**To uninstall**, delete `winmm.dll`, `patrician-launcher.exe`, `Win32\Aacdec.asi` and the `mods`, `optional` and `licenses` folders. Then restore the original `Win32\Mp3dec.asi` from the game installer, and your backups of `AIM.dll`, `archiver.dll`, `VTO.dll`, `SchnellTransfer.dll`, `Mss32.dll` and `ddraw_Dll.dll` if you replaced them.
+**To uninstall**, delete `winmm.dll`, `patrician-launcher.exe`, `Win32\Aacdec.asi`, `high_res.ini` if you copied it, and the `mods`, `optional` and `licenses` folders. Then restore the original `Win32\Mp3dec.asi` from the game installer, and your backups of `AIM.dll`, `archiver.dll`, `VTO.dll`, `SchnellTransfer.dll`, `Mss32.dll` and `ddraw_Dll.dll` if you replaced them.
 
 ## Help
 
@@ -113,6 +113,7 @@ On ARM computers they are recommended: the game is noticeably faster with them. 
 - **`optional\VTO.dll`** replaces the game's event video player (`Vto.dll` in Patrician III). It decodes the videos itself, without the Intel JPEG library and without a background thread.
 - **`optional\P2\SchnellTransfer.dll`** and **`optional\P3\Schnelltransfer.dll`** replace the game's network library (multiplayer over LAN) of Patrician II and Patrician III. They are not faster; they fix a few bugs of the originals (a cut message on a full socket, a changed game description no longer found by a search). Use the one of your game, on every PC of the session. Install it when the original multiplayer does not work for you.
 - **`optional\mss32.dll`** replaces the game's sound system (Miles Sound System, `Mss32.dll` in Patrician II) in both games: sound effects, music, ambience and tutorial voice, with the low-pass filter built in. It has its own decoders and does not need the `.asi` files in `Win32\`. It plays WAV, MP3 and AAC (`.aac` and `.m4a`) without the old limits: surround files are mixed down to stereo, songs loop without gaps, lengths are exact, and the format is read from the file itself, so a renamed file still plays.
+- **`optional\ddraw_Dll.dll`** replaces the game's graphics renderer in both games with a Direct3D 11 one (a Rust port of [patrician-d3d11](https://github.com/onethree7/patrician-d3d11) by Onefingerman). Copy `optional\high_res.ini` next to it: its `width=0` / `height=0` leave the screen size to the game and `mods\settings.ini`. In `high_res.ini` you can also choose `mode=windowed`, show the frame rate (`show_fps=1`) or turn on hardware blending (`exact_blend=0`, faster on Apple Silicon).
 
 ### Sound decoders
 
@@ -166,7 +167,7 @@ Git holds them only as `resources/localization/<lang>.cpr` (LFS). `tools/unpack.
 | `crates/mss32` | `optional\mss32.dll`; sound system with built-in WAV, MP3 and AAC decoders, tested on the host (`cargo test -p mss32 --target <host>`) |
 | `crates/aimcodec` | shared codecs, portable (`cargo test -p aimcodec --target <host>`) |
 | `crates/asi`, `asi-mp3`, `asi-aac` | `Win32\Mp3dec.asi`, `Win32\Aacdec.asi` |
-| `crates/ddraw` | `ddraw_Dll.dll` (not in the zip yet): Rust port of the Direct3D 11 renderer [patrician-d3d11](https://github.com/onethree7/patrician-d3d11) by Onefingerman |
+| `crates/ddraw` | `optional\ddraw_Dll.dll`: Rust port of the Direct3D 11 renderer [patrician-d3d11](https://github.com/onethree7/patrician-d3d11) by Onefingerman |
 
 `.github/workflows/build.yml` builds the zip when you start it by hand in the Actions tab.
 

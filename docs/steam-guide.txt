@@ -24,7 +24,7 @@ Only one game file is replaced: the music decoder [i]Win32\Mp3dec.asi[/i]. Every
 === SECTION: Credits: the new graphics renderer ===
 The new graphics renderer for Patrician III was made by [b]Onefingerman[/b] ([url=https://github.com/onethree7/patrician-d3d11]onethree7/patrician-d3d11[/url]). It replaces the game's old graphics library [i]ddraw_Dll.dll[/i] with a modern Direct3D 11 one: higher resolutions, borderless window, no 50 FPS limit. Huge thanks to him for this work!
 
-The version linked in this guide, [url=https://github.com/bmx666/patrician-ddraw/releases]patrician-ddraw[/url], is based on his renderer and adds:
+The zip of this mod has a Rust port of his renderer, [i]optional\ddraw_Dll.dll[/i], which adds:
 [list]
 [*]Patrician II support (the same DLL runs both games)
 [*]more reliable start under Wine
@@ -32,7 +32,7 @@ The version linked in this guide, [url=https://github.com/bmx666/patrician-ddraw
 [*]the option to leave the screen layout to the mod ([i]width=0[/i], [i]height=0[/i])
 [/list]
 
-The renderer is a [b]separate download[/b]. On ARM computers you need it: without it the game stutters and lags. On a Windows PC it is optional.
+The renderer is [b]not installed by default[/b]. On ARM computers you need it: without it the game stutters and lags. On a Windows PC it is optional.
 
 === SECTION: Supported games ===
 [table]
@@ -97,11 +97,11 @@ Other versions are detected and left alone, so nothing breaks.
 === SECTION: Installing the renderer (needed on ARM) ===
 [olist]
 [*]In the game folder, copy [i]ddraw_Dll.dll[/i] somewhere safe (this is your backup).
-[*]Download the zip from [url=https://github.com/bmx666/patrician-ddraw/releases]patrician-ddraw[/url] and extract it into the game folder.
-[*]Open [i]high_res.ini[/i] with Notepad and set [i]width=0[/i] and [i]height=0[/i], so the mod controls the widescreen size. On Apple Silicon also set [i]exact_blend=0[/i] for faster drawing.
+[*]Copy [i]ddraw_Dll.dll[/i] and [i]high_res.ini[/i] from the [i]optional[/i] folder of the zip into the game folder and allow replacing. Its [i]width=0[/i] and [i]height=0[/i] let the mod control the widescreen size.
+[*]On Apple Silicon, open [i]high_res.ini[/i] with Notepad and set [i]exact_blend=0[/i] for faster drawing.
 [/olist]
 
-To go back, copy your backed-up [i]ddraw_Dll.dll[/i] into the game folder again.
+To go back, copy your backed-up [i]ddraw_Dll.dll[/i] into the game folder again and delete [i]high_res.ini[/i].
 
 === SECTION: Installing the optimized libraries (recommended on ARM) ===
 [olist]
