@@ -83,7 +83,7 @@ You can also pick the widescreen size in the game: with the third resolution sel
 
 **To update**, close the game and extract the new zip into the same folder. If you changed `mods\settings.ini`, save a copy first.
 
-**To uninstall**, delete `winmm.dll`, `patrician-launcher.exe`, `Win32\Aacdec.asi` and the `mods`, `optional` and `licenses` folders. Then restore the original `Win32\Mp3dec.asi` from the game installer, and your backups of `AIM.dll`, `archiver.dll`, `VTO.dll`, `SchnellTransfer.dll` and `ddraw_Dll.dll` if you replaced them.
+**To uninstall**, delete `winmm.dll`, `patrician-launcher.exe`, `Win32\Aacdec.asi` and the `mods`, `optional` and `licenses` folders. Then restore the original `Win32\Mp3dec.asi` from the game installer, and your backups of `AIM.dll`, `archiver.dll`, `VTO.dll`, `SchnellTransfer.dll`, `Mss32.dll` and `ddraw_Dll.dll` if you replaced them.
 
 ## Help
 
@@ -112,6 +112,7 @@ On ARM computers they are recommended: the game is noticeably faster with them. 
 - **`optional\archiver.dll`** replaces the game's archive reader (`Archiver.dll` in Patrician II).
 - **`optional\VTO.dll`** replaces the game's event video player (`Vto.dll` in Patrician III). It decodes the videos itself, without the Intel JPEG library and without a background thread.
 - **`optional\P2\SchnellTransfer.dll`** and **`optional\P3\Schnelltransfer.dll`** replace the game's network library (multiplayer over LAN) of Patrician II and Patrician III. They are not faster; they fix a few bugs of the originals (a cut message on a full socket, a changed game description no longer found by a search). Use the one of your game, on every PC of the session. Install it when the original multiplayer does not work for you.
+- **`optional\mss32.dll`** replaces the game's sound system (Miles Sound System, `Mss32.dll` in Patrician II) in both games: sound effects, music, ambience and tutorial voice, with the low-pass filter built in. It uses the MP3 and AAC decoders in `Win32\` as before.
 
 ### Sound decoders
 
@@ -162,6 +163,7 @@ Git holds them only as `resources/localization/<lang>.cpr` (LFS). `tools/unpack.
 | `crates/vto` | `optional\VTO.dll` |
 | `crates/schnell-p2`, `schnell-p3` | `optional\P2\SchnellTransfer.dll`, `optional\P3\Schnelltransfer.dll` |
 | `crates/schnell` | shared LAN multiplayer protocol, portable, multi-player session tests (`cargo test -p schnell --target <host>`) |
+| `crates/mss32` | `optional\mss32.dll`; sound system, portable parts tested on the host (`cargo test -p mss32 --target <host>`) |
 | `crates/aimcodec` | shared codecs, portable (`cargo test -p aimcodec --target <host>`) |
 | `crates/asi`, `asi-mp3`, `asi-aac` | `Win32\Mp3dec.asi`, `Win32\Aacdec.asi` |
 
