@@ -113,6 +113,8 @@ To go back, copy your backups into the game folder again.
 
 The new [i]AIM.dll[/i] can also read PNG pictures, scale them smoothly and load your own textures from [i]mods\textures\[/i].
 
+[b]Multiplayer library (optional):[/b] [i]optional\P2\SchnellTransfer.dll[/i] (Patrician II) and [i]optional\P3\Schnelltransfer.dll[/i] (Patrician III) replace the game's network library for LAN games and fix a few of its bugs. Back up the game's file, copy the one of your game into the game folder, and do it on every PC of the session.
+
 === SECTION: Settings ===
 All settings are in [b]mods\settings.ini[/b] in the game folder. Open it with Notepad, change the value and save. Everything is on by default.
 
@@ -140,6 +142,7 @@ You can also change the widescreen size in the game: with the third resolution s
 [tr][td]Win32\Mp3dec.asi[/td][td]faster music decoder, replaces the original (no freeze on music change on ARM)[/td][/tr]
 [tr][td]Win32\Aacdec.asi[/td][td]lets the game also play .aac music files[/td][/tr]
 [tr][td]optional\AIM.dll, optional\archiver.dll, optional\VTO.dll[/td][td]optimized libraries, not installed automatically (see above)[/td][/tr]
+[tr][td]optional\P2\SchnellTransfer.dll, optional\P3\Schnelltransfer.dll[/td][td]network library for LAN games, not installed automatically (see above)[/td][/tr]
 [/table]
 
 === SECTION: Update and uninstall ===
@@ -148,7 +151,7 @@ You can also change the widescreen size in the game: with the third resolution s
 [b]Uninstall:[/b]
 [olist]
 [*]Delete [i]winmm.dll[/i], [i]patrician-launcher.exe[/i], [i]Win32\Aacdec.asi[/i] and the folders [i]mods[/i], [i]optional[/i] and [i]licenses[/i].
-[*]Put back your backups of [i]ddraw_Dll.dll[/i], [i]AIM.dll[/i], [i]archiver.dll[/i] and [i]VTO.dll[/i], if you replaced them.
+[*]Put back your backups of [i]ddraw_Dll.dll[/i], [i]AIM.dll[/i], [i]archiver.dll[/i], [i]VTO.dll[/i] and [i]SchnellTransfer.dll[/i], if you replaced them.
 [*]Restore the original [i]Win32\Mp3dec.asi[/i]: on Steam, right-click the game > [b]Properties[/b] > [b]Installed Files[/b] > [b]Verify integrity of game files[/b]. On GOG, reinstall or repair the game in GOG Galaxy.
 [*]On Linux, Steam Deck and Mac, also remove the [i]winmm[/i] launch option or override, if you added it.
 [/olist]
