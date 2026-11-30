@@ -13,6 +13,8 @@
 //!   `compositor::gpu` + `d3d` (Direct3D 11 bindings, device creation) Windows x86.
 //! - [`renderer`]: game surfaces as textures, CPU / GPU sync, layered draw queue (checks, regions, queue host-testable;
 //!   `renderer::gpu` Windows x86).
+//! - [`presentation`]: swap chain of the game window, windowed / borderless placement, FPS overlay (window fit, styles,
+//!   overlay text host-testable; `presentation::gpu` Windows x86).
 //! - [`game`]: executable identification, PE header / section reads, frame limiter bytes (`game::executable` Windows).
 //! - [`legacy`]: old SGL render state values (z buffer, z write, fog, culling, polygon mode).
 //! - [`resolution`]: layout sizes / labels, fast-forward map checks, sidebar / top bar stretch (host-testable).
@@ -32,6 +34,7 @@ pub mod game;
 pub mod image;
 pub mod legacy;
 pub mod mouse;
+pub mod presentation;
 pub mod renderer;
 pub mod resolution;
 pub mod screen;

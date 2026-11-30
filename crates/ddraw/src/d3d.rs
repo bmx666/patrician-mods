@@ -131,6 +131,7 @@ interfaces!(
     SamplerState,
     RasterizerState,
     Blob,
+    SwapChain,
 );
 
 /// Raw pointer of an optional interface (null for `None`).
@@ -159,6 +160,8 @@ as_raw!(Texture2D, Resource, ShaderResourceView, RenderTargetView, Buffer, Pixel
 pub struct Guid(pub u32, pub u16, pub u16, pub [u8; 8]);
 
 pub const IID_TEXTURE2D: Guid = Guid(0x6f15aaf2, 0xd208, 0x4e89, [0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c]);
+const IID_DXGI_DEVICE: Guid = Guid(0x54ec77fa, 0x1377, 0x44e6, [0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c]);
+const IID_DXGI_FACTORY: Guid = Guid(0x7b7166ec, 0x21c7, 0x44ae, [0xb2, 0x1a, 0xc9, 0xae, 0x32, 0x1a, 0xe3, 0x69]);
 
 // DXGI_FORMAT
 pub const FORMAT_R32G32B32A32_FLOAT: u32 = 2;
@@ -207,6 +210,8 @@ pub const BLEND_INV_BLEND_FACTOR: u32 = 15;
 pub const BLEND_OP_ADD: u32 = 1;
 pub const COLOR_WRITE_RGB: u8 = 0x7;
 pub const COLOR_WRITE_ALL: u8 = 0xf;
+pub const USAGE_RENDER_TARGET_OUTPUT: u32 = 0x20;
+pub const SWAP_EFFECT_DISCARD: u32 = 0;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -343,6 +348,25 @@ pub struct Rect {
     pub bottom: i32,
 }
 
+/// `DXGI_SWAP_CHAIN_DESC`.
+#[repr(C)]
+pub struct SwapChainDesc {
+    pub width: u32,
+    pub height: u32,
+    pub refresh_rate: [u32; 2],
+    pub format: u32,
+    pub scanline_ordering: u32,
+    pub scaling: u32,
+    pub sample_count: u32,
+    pub sample_quality: u32,
+    pub buffer_usage: u32,
+    pub buffer_count: u32,
+    pub output_window: *mut c_void,
+    pub windowed: i32,
+    pub swap_effect: u32,
+    pub flags: u32,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct Box3 {
@@ -468,6 +492,64 @@ impl Device {
             f(self.as_raw(), desc, &mut out)
         };
         created(result, out, SamplerState::from_raw)
+    }
+
+    /// A swap chain from the factory of the device's adapter: `IDXGIDevice::GetAdapter` (7),
+    /// `IDXGIObject::GetParent` (6), `IDXGIFactory::CreateSwapChain` (10).
+    pub fn create_swap_chain(&self, desc: &SwapChainDesc) -> Result<SwapChain, Error> {
+        let dxgi = self.0.query(&IID_DXGI_DEVICE)?;
+        let mut out = null_mut();
+        // SAFETY: method 7 of IDXGIDevice; the adapter is owned on success.
+        let result = unsafe {
+            let f: unsafe extern "system" fn(This, Out) -> HRESULT = dxgi.method(7);
+            f(dxgi.as_raw(), &mut out)
+        };
+        let adapter = created(result, out, Com::from_raw)?;
+        let mut out = null_mut();
+        // SAFETY: method 6 of IDXGIObject; the factory is owned on success.
+        let result = unsafe {
+            let f: unsafe extern "system" fn(This, *const Guid, Out) -> HRESULT = adapter.method(6);
+            f(adapter.as_raw(), &IID_DXGI_FACTORY, &mut out)
+        };
+        let factory = created(result, out, Com::from_raw)?;
+        let mut out = null_mut();
+        // SAFETY: method 10 of IDXGIFactory; the swap chain is owned on success.
+        let result = unsafe {
+            let f: unsafe extern "system" fn(This, This, *const SwapChainDesc, Out) -> HRESULT = factory.method(10);
+            f(factory.as_raw(), self.as_raw(), desc, &mut out)
+        };
+        created(result, out, SwapChain::from_raw)
+    }
+}
+
+impl SwapChain {
+    /// `Present` (8); status codes such as `DXGI_STATUS_OCCLUDED` count as success.
+    pub fn present(&self, sync_interval: u32) -> Result<(), Error> {
+        // SAFETY: method 8 of IDXGISwapChain.
+        check(unsafe {
+            let f: unsafe extern "system" fn(This, u32, u32) -> HRESULT = self.0.method(8);
+            f(self.as_raw(), sync_interval, 0)
+        })
+    }
+
+    /// `GetBuffer(0)` (9) as a texture.
+    pub fn buffer(&self) -> Result<Texture2D, Error> {
+        let mut out = null_mut();
+        // SAFETY: method 9 of IDXGISwapChain; the buffer is owned on success.
+        let result = unsafe {
+            let f: unsafe extern "system" fn(This, u32, *const Guid, Out) -> HRESULT = self.0.method(9);
+            f(self.as_raw(), 0, &IID_TEXTURE2D, &mut out)
+        };
+        created(result, out, Texture2D::from_raw)
+    }
+
+    /// `ResizeBuffers` (13); every reference to the old buffers must be released first.
+    pub fn resize_buffers(&self, count: u32, width: u32, height: u32, format: u32) -> Result<(), Error> {
+        // SAFETY: method 13 of IDXGISwapChain.
+        check(unsafe {
+            let f: unsafe extern "system" fn(This, u32, u32, u32, u32, u32) -> HRESULT = self.0.method(13);
+            f(self.as_raw(), count, width, height, format, 0)
+        })
     }
 }
 

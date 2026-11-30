@@ -4,8 +4,11 @@
 use super::*;
 use crate::compositor::gpu::{Compositor, RendererSource, Views, WaterDraw};
 use crate::compositor::{Draw, Failure, Inputs, Rect, WaterArea};
+use crate::config::{DisplayMode, DisplaySize};
 use crate::d3d::*;
+use crate::presentation::gpu::Presentation;
 use std::collections::HashMap;
+use std::path::Path;
 
 #[link(name = "kernel32")]
 extern "system" {
@@ -201,6 +204,7 @@ pub struct SurfaceRenderer {
     init_failure_stage: &'static str,
     surfaces: HashMap<usize, Surface>,
     counters: FrameCounters,
+    presentation: Presentation,
     /// Exact blending (the default) copies the target under translucent draws and reproduces the original integer
     /// formulas; otherwise hardware blend states combine the draws with the target without the copies.
     exact_blend: bool,
@@ -214,7 +218,8 @@ impl Default for SurfaceRenderer {
 
 impl SurfaceRenderer {
     pub fn new() -> Self {
-        Self { gpu: None, init_failure_stage: "", surfaces: HashMap::new(), counters: FrameCounters::default(), exact_blend: true }
+        Self { gpu: None, init_failure_stage: "", surfaces: HashMap::new(), counters: FrameCounters::default(),
+            presentation: Presentation::new(), exact_blend: true }
     }
 
     /// Creates the device and the compositor once.
@@ -601,17 +606,68 @@ impl SurfaceRenderer {
         self.exact_blend = exact;
     }
 
-    /// The counters since the last call.
-    pub fn take_counters(&mut self) -> FrameCounters {
-        core::mem::take(&mut self.counters)
+    /// Creates the device and the swap chain of `window` with the `high_res.ini` settings at `config` (exact blending
+    /// included). `game_size` set: the game owns its layout; any valid size is accepted. The error carries the message
+    /// for the user.
+    pub fn open_screen(&mut self, window: *mut c_void, config: &Path, game_size: Option<DisplaySize>)
+        -> Result<(), (Error, String)> {
+        self.initialize().map_err(|e| (e, "Cannot initialize D3D11 device".to_owned()))?;
+        let gpu = self.gpu.as_ref().ok_or((Error::Fail, "Cannot initialize D3D11 device".to_owned()))?;
+        self.presentation.initialize_configured(&gpu.device, &gpu.context, window, config, game_size)?;
+        self.set_exact_blend(self.presentation.exact_blend());
+        Ok(())
     }
 
-    /// Drops queued draws, all surfaces, the compositor and the device.
+    pub fn set_screen_size(&mut self, size: DisplaySize) -> Result<(), Error> {
+        self.presentation.set_render_size(size)
+    }
+
+    pub fn close_screen(&mut self) {
+        self.presentation.close();
+    }
+
+    pub fn screen_size(&self) -> DisplaySize {
+        self.presentation.render_size()
+    }
+
+    pub fn output_size(&self) -> DisplaySize {
+        self.presentation.output_size()
+    }
+
+    pub fn display_mode(&self) -> DisplayMode {
+        self.presentation.display_mode()
+    }
+
+    pub fn max_fps(&self) -> Option<u32> {
+        self.presentation.max_fps()
+    }
+
+    /// Uploads the screen surface, scales it into the window and presents it with the renderer work since the last
+    /// present.
+    pub fn present(&mut self, id: usize, image: &DecodedImage) -> Result<(), Error> {
+        if id == 0 || image.format != ImageFormat::Bgra32 || !image_valid(image) || !self.presentation.is_open() {
+            return Err(Error::InvalidArg);
+        }
+        self.ensure_surface(id, image)?;
+        let Self { gpu, surfaces, counters, presentation, .. } = self;
+        let gpu = gpu.as_mut().ok_or(Error::Fail)?;
+        let surface = surfaces.get_mut(&id).ok_or(Error::Fail)?;
+        gpu.flush();
+        gpu.unbind_target();
+        gpu.context.ps_set_shader_resources(0, &[null_mut(); 5]);
+        gpu.upload(surface, image, counters)?;
+        let full = Rect { left: 0.0, top: 0.0, right: image.width as f32, bottom: image.height as f32 };
+        presentation.draw(&mut gpu.compositor, &surface.view, full, full)?;
+        presentation.present(&core::mem::take(counters))
+    }
+
+    /// Drops queued draws, the swap chain, all surfaces, the compositor and the device.
     pub fn shutdown(&mut self) {
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.queue.clear();
             gpu.context.clear_state();
         }
+        self.presentation.close();
         self.surfaces.clear();
         self.gpu = None;
     }

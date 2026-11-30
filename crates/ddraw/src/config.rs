@@ -381,7 +381,8 @@ pub mod desktop {
     extern "system" {
         fn IsWindow(window: HWND) -> i32;
         fn MonitorFromWindow(window: HWND, flags: u32) -> HMONITOR;
-        fn GetMonitorInfoW(monitor: HMONITOR, info: *mut MONITORINFOEXW) -> i32;
+        // `info`: untyped, so every declaration in the crate matches (MONITORINFO or MONITORINFOEXW).
+        fn GetMonitorInfoW(monitor: HMONITOR, info: *mut c_void) -> i32;
         fn EnumDisplaySettingsW(device: *const u16, mode: u32, devmode: *mut DEVMODEW) -> i32;
     }
 
@@ -399,7 +400,7 @@ pub mod desktop {
             }
             let mut info: MONITORINFOEXW = std::mem::zeroed();
             info.cbSize = size_of::<MONITORINFOEXW>() as u32;
-            if GetMonitorInfoW(monitor, &mut info) == 0 {
+            if GetMonitorInfoW(monitor, (&mut info as *mut MONITORINFOEXW).cast()) == 0 {
                 return None;
             }
             let mut mode = DEVMODEW([0; 220]);
