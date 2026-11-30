@@ -4,10 +4,12 @@
 //!   Rust core is complete.
 //! - [`screen`]: logical screen -> output mapping (scale, letterbox / pillarbox, clip pixels, mouse inverse;
 //!   host-testable).
+//! - [`mouse`]: client mouse messages -> logical coordinates (`WH_GETMESSAGE` hook on Windows; mapping host-testable).
 //!
 //! The Rust core is written as a whole (shared state: device, textures, clipping, drawing, presentation) and switched
 //! on as one unit; parts without state come first, with host tests.
 
+pub mod mouse;
 pub mod screen;
 
 #[cfg(all(windows, target_arch = "x86"))]
