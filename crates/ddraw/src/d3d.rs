@@ -176,11 +176,14 @@ pub const RTV_DIMENSION_TEXTURE2D: u32 = 4;
 
 pub const USAGE_DEFAULT: u32 = 0;
 pub const USAGE_DYNAMIC: u32 = 2;
+pub const USAGE_STAGING: u32 = 3;
 pub const BIND_VERTEX_BUFFER: u32 = 0x1;
 pub const BIND_CONSTANT_BUFFER: u32 = 0x4;
 pub const BIND_SHADER_RESOURCE: u32 = 0x8;
 pub const BIND_RENDER_TARGET: u32 = 0x20;
 pub const CPU_ACCESS_WRITE: u32 = 0x10000;
+pub const CPU_ACCESS_READ: u32 = 0x20000;
+pub const MAP_READ: u32 = 1;
 pub const MAP_WRITE_DISCARD: u32 = 4;
 pub const MAP_WRITE_NO_OVERWRITE: u32 = 5;
 pub const INPUT_PER_INSTANCE_DATA: u32 = 1;
@@ -609,6 +612,15 @@ impl Context {
         }
     }
 
+    /// Binds no render targets.
+    pub fn om_unbind_render_targets(&self) {
+        // SAFETY: OMSetRenderTargets = 33.
+        unsafe {
+            let f: unsafe extern "system" fn(This, u32, *const *mut c_void, This) = self.call(33);
+            f(self.as_raw(), 0, null(), null_mut())
+        }
+    }
+
     /// `factor` = `None` passes a null blend factor.
     pub fn om_set_blend_state(&self, state: *mut c_void, factor: Option<&[f32; 4]>) {
         // SAFETY: OMSetBlendState = 35.
@@ -642,12 +654,21 @@ impl Context {
         }
     }
 
+    /// Copies `region` of subresource 0 of `source` to (`x`, `y`) of subresource 0 of `target`.
+    pub fn copy_subresource_region(&self, target: *mut c_void, x: u32, y: u32, source: *mut c_void, region: &Box3) {
+        // SAFETY: CopySubresourceRegion = 46.
+        unsafe {
+            let f: unsafe extern "system" fn(This, This, u32, u32, u32, u32, This, u32, *const Box3) = self.call(46);
+            f(self.as_raw(), target, 0, x, y, 0, source, 0, region)
+        }
+    }
+
     /// # Safety
-    /// `data` covers `region` with rows of `row_pitch` bytes.
-    pub unsafe fn update_subresource(&self, resource: *mut c_void, region: &Box3, data: *const c_void, row_pitch: u32) {
+    /// `data` covers `region` (`None`: the whole subresource) with rows of `row_pitch` bytes.
+    pub unsafe fn update_subresource(&self, resource: *mut c_void, region: Option<&Box3>, data: *const c_void, row_pitch: u32) {
         // UpdateSubresource = 48.
         let f: unsafe extern "system" fn(This, This, u32, *const Box3, *const c_void, u32, u32) = self.call(48);
-        f(self.as_raw(), resource, 0, region, data, row_pitch, 0)
+        f(self.as_raw(), resource, 0, region.map_or(null(), |r| r as *const _), data, row_pitch, 0)
     }
 
     pub fn clear_render_target_view(&self, target: *mut c_void, color: &[f32; 4]) {
@@ -673,6 +694,80 @@ impl Context {
             f(self.as_raw(), shader, null(), 0)
         }
     }
+
+    pub fn clear_state(&self) {
+        // SAFETY: ClearState = 110.
+        unsafe {
+            let f: unsafe extern "system" fn(This) = self.call(110);
+            f(self.as_raw())
+        }
+    }
+}
+
+const DRIVER_TYPE_UNKNOWN: u32 = 0;
+const DRIVER_TYPE_HARDWARE: u32 = 1;
+const DRIVER_TYPE_WARP: u32 = 5;
+const SDK_VERSION: u32 = 7;
+/// 11_0, 10_1, 10_0: the shaders need 10_0.
+const FEATURE_LEVELS: [u32; 3] = [0xb000, 0xa100, 0xa000];
+const IID_DXGI_FACTORY1: Guid = Guid(0x770aae78, 0xf26f, 0x4dba, [0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87]);
+
+#[link(name = "d3d11")]
+extern "system" {
+    fn D3D11CreateDevice(adapter: This, driver_type: u32, software: This, flags: u32, levels: *const u32,
+        level_count: u32, sdk_version: u32, device: Out, level: *mut u32, context: Out) -> HRESULT;
+}
+
+#[link(name = "dxgi")]
+extern "system" {
+    fn CreateDXGIFactory1(iid: *const Guid, factory: Out) -> HRESULT;
+}
+
+/// `IDXGIFactory1::EnumAdapters1(0)` (method 12) of a new factory.
+fn first_adapter() -> Option<Com> {
+    let mut factory = null_mut();
+    // SAFETY: CreateDXGIFactory1 stores an owned IDXGIFactory1 on success.
+    let factory = unsafe { check(CreateDXGIFactory1(&IID_DXGI_FACTORY1, &mut factory)).ok().and_then(|()| Com::from_raw(factory))? };
+    let mut adapter = null_mut();
+    // SAFETY: method 12 of IDXGIFactory1 = EnumAdapters1; the adapter is owned on success.
+    unsafe {
+        let f: unsafe extern "system" fn(This, u32, Out) -> HRESULT = factory.method(12);
+        check(f(factory.as_raw(), 0, &mut adapter)).ok()?;
+        Com::from_raw(adapter)
+    }
+}
+
+/// A device of feature level 10_0 or higher: hardware, then the first adapter explicitly (layers that do not map a
+/// null adapter), then WARP. Wine translates D3D11 to OpenGL or Vulkan; some of those reject a request without a level
+/// list or the hardware driver type. The error is that of the last attempt made.
+pub fn create_device() -> Result<(Device, Context), Error> {
+    let mut last = Err(Error::Fail);
+    for driver in [DRIVER_TYPE_HARDWARE, DRIVER_TYPE_UNKNOWN, DRIVER_TYPE_WARP] {
+        let adapter = if driver == DRIVER_TYPE_UNKNOWN {
+            match first_adapter() {
+                Some(adapter) => Some(adapter),
+                None => continue,
+            }
+        } else {
+            None
+        };
+        let (mut device, mut context) = (null_mut(), null_mut());
+        // SAFETY: plain call; the device and context are owned on success.
+        let result = unsafe {
+            D3D11CreateDevice(adapter.as_ref().map_or(null_mut(), Com::as_raw), driver, null_mut(), 0,
+                FEATURE_LEVELS.as_ptr(), FEATURE_LEVELS.len() as u32, SDK_VERSION, &mut device, null_mut(), &mut context)
+        };
+        // SAFETY: owned pointers or null.
+        let (device, context) = unsafe { (Device::from_raw(device), Context::from_raw(context)) };
+        last = check(result).and_then(|()| match (device, context) {
+            (Some(device), Some(context)) => Ok((device, context)),
+            _ => Err(Error::Fail),
+        });
+        if last.is_ok() {
+            break;
+        }
+    }
+    last
 }
 
 /// `ID3D11View` (ShaderResourceView / RenderTargetView): device, resource and description.

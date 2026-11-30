@@ -639,7 +639,7 @@ impl Compositor {
         self.set_water_output(context, &water, (water.area.left, water.area.top), area_size)?;
         let region = Box3 { right: area_width + 1, bottom: area_height + 1, back: 1, ..Box3::default() };
         // SAFETY: `heights` covers area_height + 1 rows of the pitch up to column area_width (checked above).
-        unsafe { context.update_subresource(heights_texture, &region, draw.heights.as_ptr().cast(), water.height_pitch) };
+        unsafe { context.update_subresource(heights_texture, Some(&region), draw.heights.as_ptr().cast(), water.height_pitch) };
         context.clear_render_target_view(order.0, &[0.0; 4]);
 
         context.ps_set_shader_resources(0, &[null_mut(); 5]);
