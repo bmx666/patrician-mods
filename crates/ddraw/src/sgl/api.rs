@@ -1,8 +1,8 @@
 //! SGL state and entry points (`memory_texture.cpp`, `texture_info.cpp`, `archive_state.cpp`, spec/ddraw.md §4):
 //! textures, render source / destination, clipping, fonts, drawing, the screen and the resolution change. One spin
 //! lock guards the state: the game calls the draw and clip entry points tens of thousands of times per frame from one
-//! thread, and under WOW64 a system lock costs more than the calls themselves. The entry points are switched on with
-//! the rest of the core; until then the shim forwards to `ddraw_ref.dll`.
+//! thread, and under WOW64 a system lock costs more than the calls themselves. The DLL exports reach these entry
+//! points through the export table (`shim.rs`).
 
 // Entry points keep the exported `sgl_*` names.
 #![allow(non_snake_case)]
@@ -16,6 +16,7 @@ use crate::config::{self, DisplayMode, DisplaySize};
 use crate::error::{zeroed, Error};
 use crate::game::{self, Executable};
 use crate::image::{self, aim::Decoder, DecodedImage, ImageFormat};
+use crate::legacy::RenderState;
 use crate::mouse;
 use crate::renderer::{gpu::SurfaceRenderer, image_valid};
 use crate::resolution::{hook, ApplyResult, MAX_MAP_ASSET};
@@ -78,7 +79,7 @@ pub(super) fn debug(text: &str) {
 
 /// Reports a call the renderer does not support and ends the process (exit code `ERROR_PROC_NOT_FOUND`), as for a
 /// missing export: to standard error when there is one, else in a message box.
-pub(super) fn unimplemented(name: &str) -> ! {
+pub(crate) fn unimplemented(name: &str) -> ! {
     let line = format!("Unimplemented SGL export: {name}\n");
     debug(&line);
     // SAFETY: plain system calls on valid buffers.
@@ -319,6 +320,8 @@ pub(super) struct State {
     fill_sources: Map<u32, Box<DecodedImage>>,
     black: Box<DecodedImage>,
     pub(super) water: Water,
+    /// Old SGL render state: stored and returned for the game, not used by the D3D11 renderer.
+    render_state: RenderState,
 }
 
 fn pixel(bytes: [u8; 4]) -> Box<DecodedImage> {
@@ -402,6 +405,7 @@ impl State {
             fill_sources: Map::default(),
             black: pixel([0, 0, 0, 0xff]),
             water: Water::default(),
+            render_state: RenderState::new(),
         }
     }
 
@@ -1772,6 +1776,11 @@ pub extern "C" fn sgl_SetFont(font: *const c_void) {
     lock().font = font as usize;
 }
 
+/// The key of textures created from now on (`color_key.cpp`).
+pub extern "C" fn sgl_SetColorKey(value: u32) -> u32 {
+    color_key::set(value)
+}
+
 /// # Safety
 /// `characters`: null or NUL-terminated.
 #[allow(clippy::too_many_arguments)]
@@ -1885,6 +1894,28 @@ pub unsafe extern "C" fn sgl_StrLen(text: *const u8) -> i32 {
     }
     let font = font_view(state.font);
     text_width(font.map, font.widths, font.kerning, font.glyph_count, CStr::from_ptr(text.cast()).to_bytes())
+}
+
+// --- legacy render state -------------------------------------------------------------------------------------------
+
+pub extern "C" fn sgl_SetZBufferMode(mode: u32) -> u32 {
+    lock().render_state.set_z_buffer_mode(mode)
+}
+
+pub extern "C" fn sgl_SetZWrite(enabled: i32) -> bool {
+    lock().render_state.set_z_write(enabled)
+}
+
+pub extern "C" fn sgl_EnableFog(enabled: i32) -> bool {
+    lock().render_state.enable_fog(enabled)
+}
+
+pub extern "C" fn sgl_EnableBackfaceCulling(enabled: u32) -> u32 {
+    lock().render_state.enable_backface_culling(enabled)
+}
+
+pub extern "C" fn sgl_SetPolygonDrawMode(mode: i32) {
+    lock().render_state.set_polygon_draw_mode(mode);
 }
 
 // --- drawing -------------------------------------------------------------------------------------------------------

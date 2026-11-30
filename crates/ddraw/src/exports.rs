@@ -1,184 +1,186 @@
-//! The 180 SGL exports of `ddraw_Dll.dll` (spec/ddraw.md §4), in the order of the verified dispatch table.
+//! The 180 SGL exports of `ddraw_Dll.dll` (spec/ddraw.md §4), in the order of the verified dispatch table, with the
+//! kind of each (`shim.rs`): `api` = `sgl::api` entry point, `ret` / `zero` = no-op of the original (`ret` /
+//! `xor eax, eax; ret`), `missing` = not supported: reported, then the process ends.
 
 exports! {
-    0 sgl_2dPoly
-    1 sgl_2dPoly_COL
-    2 sgl_2dPoly_COLUV
-    3 sgl_2dPoly_COLUV_indexed_dw
-    4 sgl_2dPoly_COL_indexed_dw
-    5 sgl_2dPoly_UV
-    6 sgl_2dPoly_UV_indexed_dw
-    7 sgl_2dPoly_indexed_dw
-    8 sgl_3dLine
-    9 sgl_3dLine_COL
-    10 sgl_3dPoly
-    11 sgl_3dPoly_COL
-    12 sgl_3dPoly_COLUV
-    13 sgl_3dPoly_COLUV_indexed_dw
-    14 sgl_3dPoly_COL_indexed_dw
-    15 sgl_3dPoly_UV
-    16 sgl_3dPoly_UV_indexed_dw
-    17 sgl_3dPoly_indexed_dw
-    18 sgl_3dTrans_FromObject
-    19 sgl_3dTrans_LoadIdentityMatrix
-    20 sgl_3dTrans_LoadMatrix
-    21 sgl_3dTrans_SetLightMatrix
-    22 sgl_3dTrans_SetPivotPoint
-    23 sgl_3dTrans_SetTranslation
-    24 sgl_AddChildObject
-    25 sgl_AddClipRect_4i
-    26 sgl_AddClipRect_r
-    27 sgl_AddDirectionalLight
-    28 sgl_AddNullObject
-    29 sgl_AddPointLight
-    30 sgl_AddZObjectToObject
-    31 sgl_Begin3D
-    32 sgl_Blt
-    33 sgl_Blt_RC
-    34 sgl_ChangePalette
-    35 sgl_ChangeTextureFlags
-    36 sgl_CheckWindowSize
-    37 sgl_CleanUp
-    38 sgl_CleanupSorttable
-    39 sgl_ClearBuffer
-    40 sgl_CloneObject
-    41 sgl_CopyClipper
-    42 sgl_CreateClipper
-    43 sgl_CreateHardwareTexture
-    44 sgl_CreateMemoryTexture
-    45 sgl_CreateTexture
-    46 sgl_CreateTextureFinish
-    47 sgl_CreateTextureStart
-    48 sgl_CreateWorld
-    49 sgl_DestroyActiveScreen
-    50 sgl_DisableSortFlags
-    51 sgl_DrawBackdrop
-    52 sgl_DrawBitmapRect
-    53 sgl_DrawBitmapRectWithAlphaMask
-    54 sgl_DrawHardwareText
-    55 sgl_DrawIndexedTriangleListVB
-    56 sgl_DrawLine
-    57 sgl_DrawMesh
-    58 sgl_DrawOdinMesh
-    59 sgl_DrawScene
-    60 sgl_DrawSingleObject
-    61 sgl_DrawText
-    62 sgl_DrawText_Rect
-    63 sgl_DrawTriangleListVB
-    64 sgl_EnableBackfaceCulling
-    65 sgl_EnableFog
-    66 sgl_EnableSortFlags
-    67 sgl_FillSolidRect
-    68 sgl_Finish3D
-    69 sgl_Flip
-    70 sgl_FreeAllObjects
-    71 sgl_FreeAllTextures
-    72 sgl_FreeClipper
-    73 sgl_FreeFont
-    74 sgl_FreeHardwareTexture
-    75 sgl_FreeMemoryTexture
-    76 sgl_FreeObject
-    77 sgl_FreeOdinMesh
-    78 sgl_FreeRectClipper
-    79 sgl_FreeTexture
-    80 sgl_FreeTextureImage
-    81 sgl_FreeWorld
-    82 sgl_FreeZObject
-    83 sgl_Get2dClippingMode
-    84 sgl_GetActiveClipperInfo
-    85 sgl_GetAdapterInfos
-    86 sgl_GetCharInfo
-    87 sgl_GetClipRect_4i
-    88 sgl_GetClipRect_r
-    89 sgl_GetColorKey
-    90 sgl_GetConstantColor
-    91 sgl_GetCursorData
-    92 sgl_GetDllInfo
-    93 sgl_GetLocalTextureList
-    94 sgl_GetProjectionData
-    95 sgl_GetRectClipper
-    96 sgl_GetState
-    97 sgl_GetTexture
-    98 sgl_GetTextureInfo
-    99 sgl_GrabScreen
-    100 sgl_InitHardware
-    101 sgl_InitHardware_vid
-    102 sgl_InitScreen
-    103 sgl_InitSorttable
-    104 sgl_IsBBoxVisible
-    105 sgl_IsRectInClippingRegion
-    106 sgl_IsRectInClippingRegion_4i
-    107 sgl_IsRectInClippingRegion_r
-    108 sgl_LoadMemoryTexture
-    109 sgl_LoadObject
-    110 sgl_LoadOdinMesh
-    111 sgl_LoadTexture
-    112 sgl_LoadTextureFromMem
-    113 sgl_LoadTextureImage
-    114 sgl_LoadZObject
-    115 sgl_LockTexture
-    116 sgl_MemoryFont_CreateFixed
-    117 sgl_MemoryFont_CreateKerning
-    118 sgl_MemoryFont_CreateProportional
-    119 sgl_MessageBox
-    120 sgl_OffscreenToFront
-    121 sgl_OffscreenToFront_RC
-    122 sgl_PrefetchTexture
-    123 sgl_ReLoadMemoryTexture
-    124 sgl_ReLoadTexture
-    125 sgl_RecalcHirarchy
-    126 sgl_RemoveChildObject
-    127 sgl_RemoveLight
-    128 sgl_RemoveZObject
-    129 sgl_ReportUnfreedTextures
-    130 sgl_ResetClipper
-    131 sgl_RotatePointBuffer
-    132 sgl_SaveTexture
-    133 sgl_Set2dClippingMode
-    134 sgl_Set3DOrigin
-    135 sgl_SetActiveClipper
-    136 sgl_SetActiveWorld
-    137 sgl_SetArchive
-    138 sgl_SetBlendMode
-    139 sgl_SetCharInfo
-    140 sgl_SetClipRect
-    141 sgl_SetClipRect_4i
-    142 sgl_SetClipRect_r
-    143 sgl_SetColorKey
-    144 sgl_SetConstantColor
-    145 sgl_SetConstantZVal
-    146 sgl_SetFogColor
-    147 sgl_SetFogExp
-    148 sgl_SetFogExp2
-    149 sgl_SetFogLinear
-    150 sgl_SetFont
-    151 sgl_SetHardwareTextScale
-    152 sgl_SetIndexedVertexBuffer
-    153 sgl_SetLightColor
-    154 sgl_SetLightColorAmbient
-    155 sgl_SetLightDirection
-    156 sgl_SetLightPosition
-    157 sgl_SetMaxMipMapCount
-    158 sgl_SetPolygonDrawMode
-    159 sgl_SetRenderDest
-    160 sgl_SetRenderSource
-    161 sgl_SetScreenDimensions
-    162 sgl_SetSortScaleValue
-    163 sgl_SetTextMode
-    164 sgl_SetTextureDetail
-    165 sgl_SetVertexBuffer_COLUV
-    166 sgl_SetYAxis
-    167 sgl_SetZBufferMode
-    168 sgl_SetZWrite
-    169 sgl_SetZoomFactor
-    170 sgl_ShotDown
-    171 sgl_StrLen
-    172 sgl_StretchBitmapRect
-    173 sgl_SubClipRect_4i
-    174 sgl_SubClipRect_r
-    175 sgl_SwapBuffer
-    176 sgl_SwitchActiveScreen
-    177 sgl_SwitchScreenMode
-    178 sgl_UnlockTexture
-    179 sgl_Wait
+    0 sgl_2dPoly                        missing
+    1 sgl_2dPoly_COL                    missing
+    2 sgl_2dPoly_COLUV                  missing
+    3 sgl_2dPoly_COLUV_indexed_dw       missing
+    4 sgl_2dPoly_COL_indexed_dw         missing
+    5 sgl_2dPoly_UV                     missing
+    6 sgl_2dPoly_UV_indexed_dw          missing
+    7 sgl_2dPoly_indexed_dw             missing
+    8 sgl_3dLine                        missing
+    9 sgl_3dLine_COL                    missing
+    10 sgl_3dPoly                        missing
+    11 sgl_3dPoly_COL                    missing
+    12 sgl_3dPoly_COLUV                  missing
+    13 sgl_3dPoly_COLUV_indexed_dw       missing
+    14 sgl_3dPoly_COL_indexed_dw         missing
+    15 sgl_3dPoly_UV                     missing
+    16 sgl_3dPoly_UV_indexed_dw          missing
+    17 sgl_3dPoly_indexed_dw             missing
+    18 sgl_3dTrans_FromObject            missing
+    19 sgl_3dTrans_LoadIdentityMatrix    missing
+    20 sgl_3dTrans_LoadMatrix            missing
+    21 sgl_3dTrans_SetLightMatrix        missing
+    22 sgl_3dTrans_SetPivotPoint         missing
+    23 sgl_3dTrans_SetTranslation        missing
+    24 sgl_AddChildObject                missing
+    25 sgl_AddClipRect_4i                api
+    26 sgl_AddClipRect_r                 api
+    27 sgl_AddDirectionalLight           missing
+    28 sgl_AddNullObject                 missing
+    29 sgl_AddPointLight                 missing
+    30 sgl_AddZObjectToObject            missing
+    31 sgl_Begin3D                       ret
+    32 sgl_Blt                           api
+    33 sgl_Blt_RC                        api
+    34 sgl_ChangePalette                 api
+    35 sgl_ChangeTextureFlags            api
+    36 sgl_CheckWindowSize               ret
+    37 sgl_CleanUp                       api
+    38 sgl_CleanupSorttable              missing
+    39 sgl_ClearBuffer                   api
+    40 sgl_CloneObject                   missing
+    41 sgl_CopyClipper                   api
+    42 sgl_CreateClipper                 api
+    43 sgl_CreateHardwareTexture         missing
+    44 sgl_CreateMemoryTexture           api
+    45 sgl_CreateTexture                 missing
+    46 sgl_CreateTextureFinish           ret
+    47 sgl_CreateTextureStart            ret
+    48 sgl_CreateWorld                   missing
+    49 sgl_DestroyActiveScreen           api
+    50 sgl_DisableSortFlags              missing
+    51 sgl_DrawBackdrop                  missing
+    52 sgl_DrawBitmapRect                api
+    53 sgl_DrawBitmapRectWithAlphaMask   api
+    54 sgl_DrawHardwareText              ret
+    55 sgl_DrawIndexedTriangleListVB     missing
+    56 sgl_DrawLine                      api
+    57 sgl_DrawMesh                      missing
+    58 sgl_DrawOdinMesh                  missing
+    59 sgl_DrawScene                     missing
+    60 sgl_DrawSingleObject              missing
+    61 sgl_DrawText                      api
+    62 sgl_DrawText_Rect                 api
+    63 sgl_DrawTriangleListVB            missing
+    64 sgl_EnableBackfaceCulling         api
+    65 sgl_EnableFog                     api
+    66 sgl_EnableSortFlags               missing
+    67 sgl_FillSolidRect                 api
+    68 sgl_Finish3D                      ret
+    69 sgl_Flip                          missing
+    70 sgl_FreeAllObjects                missing
+    71 sgl_FreeAllTextures               missing
+    72 sgl_FreeClipper                   api
+    73 sgl_FreeFont                      api
+    74 sgl_FreeHardwareTexture           missing
+    75 sgl_FreeMemoryTexture             api
+    76 sgl_FreeObject                    missing
+    77 sgl_FreeOdinMesh                  missing
+    78 sgl_FreeRectClipper               api
+    79 sgl_FreeTexture                   api
+    80 sgl_FreeTextureImage              missing
+    81 sgl_FreeWorld                     missing
+    82 sgl_FreeZObject                   missing
+    83 sgl_Get2dClippingMode             api
+    84 sgl_GetActiveClipperInfo          missing
+    85 sgl_GetAdapterInfos               missing
+    86 sgl_GetCharInfo                   missing
+    87 sgl_GetClipRect_4i                api
+    88 sgl_GetClipRect_r                 api
+    89 sgl_GetColorKey                   api
+    90 sgl_GetConstantColor              api
+    91 sgl_GetCursorData                 missing
+    92 sgl_GetDllInfo                    missing
+    93 sgl_GetLocalTextureList           missing
+    94 sgl_GetProjectionData             missing
+    95 sgl_GetRectClipper                api
+    96 sgl_GetState                      missing
+    97 sgl_GetTexture                    missing
+    98 sgl_GetTextureInfo                api
+    99 sgl_GrabScreen                    api
+    100 sgl_InitHardware                  api
+    101 sgl_InitHardware_vid              missing
+    102 sgl_InitScreen                    api
+    103 sgl_InitSorttable                 missing
+    104 sgl_IsBBoxVisible                 missing
+    105 sgl_IsRectInClippingRegion        api
+    106 sgl_IsRectInClippingRegion_4i     missing
+    107 sgl_IsRectInClippingRegion_r      missing
+    108 sgl_LoadMemoryTexture             api
+    109 sgl_LoadObject                    missing
+    110 sgl_LoadOdinMesh                  missing
+    111 sgl_LoadTexture                   missing
+    112 sgl_LoadTextureFromMem            missing
+    113 sgl_LoadTextureImage              missing
+    114 sgl_LoadZObject                   missing
+    115 sgl_LockTexture                   api
+    116 sgl_MemoryFont_CreateFixed        api
+    117 sgl_MemoryFont_CreateKerning      api
+    118 sgl_MemoryFont_CreateProportional api
+    119 sgl_MessageBox                    api
+    120 sgl_OffscreenToFront              missing
+    121 sgl_OffscreenToFront_RC           missing
+    122 sgl_PrefetchTexture               api
+    123 sgl_ReLoadMemoryTexture           missing
+    124 sgl_ReLoadTexture                 zero
+    125 sgl_RecalcHirarchy                missing
+    126 sgl_RemoveChildObject             missing
+    127 sgl_RemoveLight                   missing
+    128 sgl_RemoveZObject                 missing
+    129 sgl_ReportUnfreedTextures         missing
+    130 sgl_ResetClipper                  api
+    131 sgl_RotatePointBuffer             missing
+    132 sgl_SaveTexture                   missing
+    133 sgl_Set2dClippingMode             api
+    134 sgl_Set3DOrigin                   missing
+    135 sgl_SetActiveClipper              api
+    136 sgl_SetActiveWorld                missing
+    137 sgl_SetArchive                    api
+    138 sgl_SetBlendMode                  api
+    139 sgl_SetCharInfo                   missing
+    140 sgl_SetClipRect                   api
+    141 sgl_SetClipRect_4i                api
+    142 sgl_SetClipRect_r                 api
+    143 sgl_SetColorKey                   api
+    144 sgl_SetConstantColor              api
+    145 sgl_SetConstantZVal               api
+    146 sgl_SetFogColor                   missing
+    147 sgl_SetFogExp                     missing
+    148 sgl_SetFogExp2                    missing
+    149 sgl_SetFogLinear                  missing
+    150 sgl_SetFont                       api
+    151 sgl_SetHardwareTextScale          ret
+    152 sgl_SetIndexedVertexBuffer        missing
+    153 sgl_SetLightColor                 missing
+    154 sgl_SetLightColorAmbient          missing
+    155 sgl_SetLightDirection             missing
+    156 sgl_SetLightPosition              missing
+    157 sgl_SetMaxMipMapCount             missing
+    158 sgl_SetPolygonDrawMode            api
+    159 sgl_SetRenderDest                 api
+    160 sgl_SetRenderSource               api
+    161 sgl_SetScreenDimensions           api
+    162 sgl_SetSortScaleValue             missing
+    163 sgl_SetTextMode                   api
+    164 sgl_SetTextureDetail              missing
+    165 sgl_SetVertexBuffer_COLUV         missing
+    166 sgl_SetYAxis                      missing
+    167 sgl_SetZBufferMode                api
+    168 sgl_SetZWrite                     api
+    169 sgl_SetZoomFactor                 api
+    170 sgl_ShotDown                      api
+    171 sgl_StrLen                        api
+    172 sgl_StretchBitmapRect             api
+    173 sgl_SubClipRect_4i                api
+    174 sgl_SubClipRect_r                 api
+    175 sgl_SwapBuffer                    api
+    176 sgl_SwitchActiveScreen            missing
+    177 sgl_SwitchScreenMode              api
+    178 sgl_UnlockTexture                 api
+    179 sgl_Wait                          ret
 }

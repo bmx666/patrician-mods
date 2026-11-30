@@ -166,6 +166,7 @@ Git holds them only as `resources/localization/<lang>.cpr` (LFS). `tools/unpack.
 | `crates/mss32` | `optional\mss32.dll`; sound system with built-in WAV, MP3 and AAC decoders, tested on the host (`cargo test -p mss32 --target <host>`) |
 | `crates/aimcodec` | shared codecs, portable (`cargo test -p aimcodec --target <host>`) |
 | `crates/asi`, `asi-mp3`, `asi-aac` | `Win32\Mp3dec.asi`, `Win32\Aacdec.asi` |
+| `crates/ddraw` | `ddraw_Dll.dll` (not in the zip yet): Rust port of the Direct3D 11 renderer [patrician-d3d11](https://github.com/onethree7/patrician-d3d11) by Onefingerman |
 
 `.github/workflows/build.yml` builds the zip when you start it by hand in the Actions tab.
 
@@ -173,4 +174,4 @@ Git holds them only as `resources/localization/<lang>.cpr` (LFS). `tools/unpack.
 
 ## License
 
-[MIT](LICENSE). The sound decoders keep their own licenses: minimp3 is CC0 (`crates/asi-mp3/c/LICENSE.minimp3`). FAAD3 is LGPL-2.1-or-later (`crates/asi-aac/faad3/COPYING`, `crates/asi-aac/faad3/UPSTREAM`). Both are built into `Mp3dec.asi` / `Aacdec.asi` and into `optional\mss32.dll`. nosmc uses [iced-x86](https://github.com/icedland/iced) (MIT). *Patrician II* and *Patrician III* are trademarks of their respective owners. This project is not affiliated with them.
+[MIT](LICENSE). The sound decoders keep their own licenses: minimp3 is CC0 (`crates/asi-mp3/c/LICENSE.minimp3`). FAAD3 is LGPL-2.1-or-later (`crates/asi-aac/faad3/COPYING`, `crates/asi-aac/faad3/UPSTREAM`). Both are built into `Mp3dec.asi` / `Aacdec.asi` and into `optional\mss32.dll`. nosmc uses [iced-x86](https://github.com/icedland/iced) (MIT). The renderer in `crates/ddraw` is ported from [patrician-d3d11](https://github.com/onethree7/patrician-d3d11) by Onefingerman. *Patrician II* and *Patrician III* are trademarks of their respective owners. This project is not affiliated with them.

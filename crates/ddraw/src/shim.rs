@@ -1,67 +1,59 @@
-//! Stage 2 forwarding shim (spec/ddraw.md §4): `DllMain` loads the C++ renderer renamed to `ddraw_ref.dll` from the
-//! game folder and resolves its 180 `sgl_*` exports into `TABLE`. Every export here is a naked `jmp [TABLE + 4 * i]`:
-//! arguments, return value, registers and the stack stay untouched, so the signature of each export does not matter.
+//! Export table (spec/ddraw.md §4): the 180 `sgl_*` exports of `ddraw_Dll.dll`, all served by the Rust core. Each
+//! export is named in `exports.rs` with its kind:
+//! - `api`: a naked `jmp` to the `sgl::api` entry point of the same name; arguments, return address and registers
+//!   reach it untouched (`sgl_LockTexture` reads its caller's return address).
+//! - `ret` / `zero`: the original no-ops, `ret` / `xor eax, eax; ret`.
+//! - `missing`: not supported by the renderer: reported, then the process ends (`sgl::api::unimplemented`).
 
 use core::ffi::c_void;
 use pcore::ffi::{self, BOOL, HMODULE};
 
-/// File name of the C++ renderer in the game folder (renamed by the user from `ddraw_Dll.dll`).
-const REFERENCE: &str = "ddraw_ref.dll";
-
-/// One expansion per export: the naked forwarding thunk and its NUL-terminated name for `GetProcAddress`.
 macro_rules! exports {
-    ($($i:literal $name:ident)*) => {
-        pub(crate) const COUNT: usize = [$($i),*].len();
-        pub(crate) static NAMES: [&str; COUNT] = [$(concat!(stringify!($name), "\0")),*];
-        $(
-            #[unsafe(naked)]
-            #[no_mangle]
-            pub extern "C" fn $name() {
-                core::arch::naked_asm!("jmp dword ptr [{t} + {o}]", t = sym crate::shim::TABLE, o = const $i * 4);
-            }
-        )*
+    ($($i:literal $name:ident $kind:ident)*) => {
+        const COUNT: usize = [$($i),*].len();
+        const _: () = assert!(COUNT == 180);
+        $(export!($name $kind);)*
+    };
+}
+
+macro_rules! export {
+    ($name:ident api) => {
+        #[unsafe(naked)]
+        #[no_mangle]
+        pub extern "C" fn $name() {
+            core::arch::naked_asm!("jmp {f}", f = sym crate::sgl::api::$name);
+        }
+    };
+    ($name:ident ret) => {
+        #[unsafe(naked)]
+        #[no_mangle]
+        pub extern "C" fn $name() {
+            core::arch::naked_asm!("ret");
+        }
+    };
+    ($name:ident zero) => {
+        #[unsafe(naked)]
+        #[no_mangle]
+        pub extern "C" fn $name() {
+            core::arch::naked_asm!("xor eax, eax", "ret");
+        }
+    };
+    ($name:ident missing) => {
+        #[no_mangle]
+        pub extern "C" fn $name() {
+            crate::sgl::api::unimplemented(stringify!($name))
+        }
     };
 }
 
 #[path = "exports.rs"]
 mod exports;
 
-/// Entry points of `ddraw_ref.dll`, index = position in `exports.rs`. Written once in `DllMain` before the game
-/// can call any export (it calls `GetProcAddress` after `LoadLibraryA` returns).
-static mut TABLE: [usize; exports::COUNT] = [0; exports::COUNT];
-
-/// Loads `ddraw_ref.dll` and fills `TABLE`. Err = reason, shown to the user.
-fn resolve() -> Result<(), String> {
-    let dir = pcore::paths::game_dir().ok_or("game folder not found")?;
-    let path = dir.join(REFERENCE);
-    let wide = pcore::wide(path.as_os_str());
-    let module = unsafe { ffi::LoadLibraryW(wide.as_ptr()) };
-    if module.is_null() {
-        return Err(format!("{} not loaded (error {})", path.display(), unsafe { ffi::GetLastError() }));
-    }
-    let table = (&raw mut TABLE).cast::<usize>();
-    for (i, name) in exports::NAMES.iter().enumerate() {
-        let p = unsafe { ffi::GetProcAddress(module, name.as_ptr()) };
-        if p.is_null() {
-            return Err(format!("{REFERENCE}: export {} missing", name.trim_end_matches('\0')));
-        }
-        unsafe { table.add(i).write(p as usize) };
-    }
-    Ok(())
-}
-
-/// FALSE on a failed `resolve`: the game's `LoadLibraryA` of the renderer fails instead of calling a null slot.
+/// No per-thread work: thread attach / detach notifications are turned off.
 #[no_mangle]
 pub extern "system" fn DllMain(module: HMODULE, reason: u32, _: *mut c_void) -> BOOL {
-    if reason != ffi::DLL_PROCESS_ATTACH {
-        return 1;
+    if reason == ffi::DLL_PROCESS_ATTACH {
+        unsafe { ffi::DisableThreadLibraryCalls(module) };
     }
-    unsafe { ffi::DisableThreadLibraryCalls(module) };
-    match resolve() {
-        Ok(()) => 1,
-        Err(e) => {
-            ffi::message_box("ddraw_Dll.dll", &format!("{e}\n\nRename the C++ renderer ddraw_Dll.dll to {REFERENCE}."));
-            0
-        }
-    }
+    1
 }

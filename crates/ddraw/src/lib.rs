@@ -1,7 +1,7 @@
 //! `ddraw_Dll.dll`: the game's renderer, ported from patrician-ddraw step by step (spec/ddraw.md §4).
 //!
-//! - `shim` (Windows x86): forwards all 180 `sgl_*` exports to the C++ renderer renamed to `ddraw_ref.dll` until the
-//!   Rust core is complete.
+//! - `shim` (Windows x86): the export table of all 180 `sgl_*` exports: `sgl::api` entry points, the original no-ops,
+//!   unsupported calls reported.
 //! - [`screen`]: logical screen -> output mapping (scale, letterbox / pillarbox, clip pixels, mouse inverse;
 //!   host-testable).
 //! - [`config`]: `high_res.ini` `[display]` parse / save (desktop size query on Windows; rest host-testable).
@@ -26,8 +26,8 @@
 //!   host-testable); `sgl::api` = textures, clipping, fonts, drawing, screen, resolution change and the `sgl_*` entry
 //!   points, `sgl::city` = City Map bottom band patch and GPU water effect (Windows x86).
 //!
-//! The Rust core is written as a whole (shared state: device, textures, clipping, drawing, presentation) and switched
-//! on as one unit; parts without state come first, with host tests.
+//! The Rust core is one unit (shared state: device, textures, clipping, drawing, presentation); parts without state
+//! are host-tested.
 
 pub mod archive;
 pub mod color_key;
