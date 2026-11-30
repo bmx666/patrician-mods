@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "aim"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aimcodec",
  "pcore",
@@ -12,11 +12,11 @@ dependencies = [
 
 [[package]]
 name = "aimcodec"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "archiver"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cpr",
  "pcore",
@@ -24,11 +24,11 @@ dependencies = [
 
 [[package]]
 name = "asi"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "asi-aac"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "asi",
  "cc",
@@ -37,7 +37,7 @@ dependencies = [
 
 [[package]]
 name = "asi-mp3"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "asi",
  "cc",
@@ -55,14 +55,14 @@ dependencies = [
 
 [[package]]
 name = "cpr"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aimcodec",
 ]
 
 [[package]]
 name = "cprtool"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cpr",
 ]
@@ -96,7 +96,7 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "localization"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cpr",
  "pcore",
@@ -104,7 +104,7 @@ dependencies = [
 
 [[package]]
 name = "nosmc"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "iced-x86",
  "pcore",
@@ -112,18 +112,18 @@ dependencies = [
 
 [[package]]
 name = "patrician-launcher"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pcore",
 ]
 
 [[package]]
 name = "pcore"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "qol"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cpr",
  "pcore",
@@ -137,7 +137,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "winmm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pcore",
 ]

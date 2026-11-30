@@ -18,9 +18,9 @@
 //! The archive writer of the original (`cpr_AddFile`, `cpr_CreateArchive`, `cpr_ReOrganize`, `cpr_FindFirstFile`,
 //! ...) was already stubbed out in the shipped builds (`return 0`); so it is here.
 //!
-//! The mods detour the entries `arc_CreateFile` and `arc_CreateMemMapped` by their 5-byte prologue
-//! `push esi; mov esi,[esp+8]`: both start with it here too. `cpr_OpenFile` calls the export `arc_CreateFile` (as in
-//! the Patrician II build), so a detour of that one sees it. `patrician_mods_archiver` tells the mods that this is
+//! The mods detour the entries `arc_CreateFile`, `arc_CreateMemMapped` and (when their archive has LZ entries)
+//! `arc_ReleaseMemMapped` by their 5-byte prologue `push esi; mov esi,[esp+8]`: all three start with it here too.
+//! `cpr_OpenFile` calls the export `arc_CreateFile` (as in the Patrician II build), so a detour of that one sees it. `patrician_mods_archiver` tells the mods that this is
 //! not the original (no name table to fix, see `pcore::archiver`).
 // 32-bit Windows only: handles are dwords, as in the original.
 #![cfg(all(windows, target_arch = "x86"))]
@@ -442,8 +442,21 @@ pub unsafe extern "C" fn arc_AppendArchive(container: u32, path: *const u8) -> u
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn arc_ReleaseMemMapped(container: u32, handle: u32) -> u32 {
+/// `arc_ReleaseMemMapped(container, handle)`. Entry with the prologue the mods detour (they free their mappings of
+/// LZ entries there).
+#[unsafe(naked)]
+#[export_name = "arc_ReleaseMemMapped"]
+pub unsafe extern "C" fn arc_release_mem_mapped() -> u32 {
+    core::arch::naked_asm!(
+        "push esi",
+        "mov esi, dword ptr [esp + 8]",
+        "pop esi",
+        "jmp {f}",
+        f = sym release_mem_mapped_c,
+    )
+}
+
+unsafe extern "C" fn release_mem_mapped_c(container: u32, handle: u32) -> u32 {
     if container == 0 {
         return unload_disk(handle);
     }
