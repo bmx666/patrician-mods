@@ -103,6 +103,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mss32"
+version = "0.3.0"
+dependencies = [
+ "pcore",
+]
+
+[[package]]
 name = "nosmc"
 version = "0.3.0"
 dependencies = [

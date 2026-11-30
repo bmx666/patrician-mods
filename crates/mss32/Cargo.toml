@@ -1,0 +1,16 @@
+[package]
+name = "mss32"
+description = "Drop-in replacement of the Miles Sound System 6 mss32.dll of Patrician II / III: 2D mixer, waveOut output, WAV / IMA ADPCM samples, host of the Win32\\*.asi codecs, built-in low-pass filter."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+pcore.workspace = true
+
+[lib]
+name = "mss32"
+# cdylib: the game's mss32.dll; rlib: host tests (`cargo test -p mss32 --target <host>`)
+crate-type = ["cdylib", "rlib"]
