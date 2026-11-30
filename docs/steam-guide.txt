@@ -98,7 +98,7 @@ Other versions are detected and left alone, so nothing breaks.
 [olist]
 [*]In the game folder, copy [i]ddraw_Dll.dll[/i] somewhere safe (this is your backup).
 [*]Copy [i]ddraw_Dll.dll[/i] and [i]high_res.ini[/i] from the [i]optional[/i] folder of the zip into the game folder and allow replacing. Its [i]width=0[/i] and [i]height=0[/i] let the mod control the widescreen size.
-[*]On Apple Silicon, open [i]high_res.ini[/i] with Notepad and set [i]exact_blend=0[/i] for faster drawing.
+[*]On Apple Silicon, open [i]high_res.ini[/i] with Notepad and set [i]exact_blend=0[/i] for faster drawing. Its [i]max_fps=0[/i] removes the game's 50 FPS limit (the frame rate follows your monitor); set e.g. [i]max_fps=60[/i] for a fixed cap.
 [/olist]
 
 To go back, copy your backed-up [i]ddraw_Dll.dll[/i] into the game folder again and delete [i]high_res.ini[/i].
