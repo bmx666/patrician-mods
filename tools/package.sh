@@ -6,7 +6,8 @@
 #   the folder comes from tools/unpack.sh),
 #   mods/qol.cpr (widescreen pictures dist-template/mods/qol/<p2|p3>/images/wide/ packed by cprtool --lz, hidden files
 #   left out; skipped when the folder is missing: qol.dll then makes them at run time),
-#   Win32/Mp3dec.asi, Win32/Aacdec.asi, optional/AIM.dll, optional/archiver.dll, licenses/, LICENSE, README.md
+#   Win32/Mp3dec.asi, Win32/Aacdec.asi, optional/AIM.dll, optional/archiver.dll,
+#   optional/VTO.dll, licenses/, LICENSE, README.md
 # Requires: Rust (target i686-pc-windows-gnu + the host target for cprtool), zig, cargo-zigbuild, zip.
 set -eu
 cd "$(dirname "$0")/.."
@@ -44,6 +45,8 @@ cp "$OUT/aacdec.dll" "$STAGE/Win32/Aacdec.asi"
 cp "$OUT/aim.dll" "$STAGE/optional/AIM.dll"
 # Replacement archive reader: not installed by default, copied over the game's archiver.dll by hand
 cp "$OUT/archiver.dll" "$STAGE/optional/archiver.dll"
+# Replacement event video player: not installed by default, copied over the game's VTO.dll by hand
+cp "$OUT/vto.dll" "$STAGE/optional/VTO.dll"
 cp crates/asi-mp3/c/LICENSE.minimp3 "$STAGE/licenses/minimp3.txt"
 cp crates/asi-aac/faad3/COPYING "$STAGE/licenses/faad3-LGPL-2.1.txt"
 cp LICENSE README.md "$STAGE/"

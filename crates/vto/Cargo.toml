@@ -1,0 +1,19 @@
+[package]
+name = "vto"
+description = "Drop-in replacement of the event video player VTO.dll of Patrician II / III (.sks, JPEG frames), without MFC, threads or ijl11.dll."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+aimcodec.workspace = true
+
+[features]
+# TEMPORARY: plays every Videos\*.sks in its own window at game start (src/test_play.rs). Never in a release.
+test-play = []
+
+[lib]
+name = "vto"
+crate-type = ["cdylib"]
