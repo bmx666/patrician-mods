@@ -61,11 +61,11 @@ Other versions are detected and left alone, so nothing breaks.
 [tr][th]Library[/th][th]Windows PC (x86 / x64), Linux, Steam Deck[/th][th]ARM: Mac with Apple Silicon, Windows on ARM[/th][/tr]
 [tr][td]Patrician mods (the zip)[/td][td]yes[/td][td]yes[/td][/tr]
 [tr][td]Renderer ddraw_Dll.dll (patrician-ddraw)[/td][td]optional[/td][td][b]needed[/b], without it the game lags[/td][/tr]
-[tr][td]optional\AIM.dll and optional\archiver.dll[/td][td]optional, small speed-up[/td][td][b]recommended[/b], noticeably faster[/td][/tr]
+[tr][td]optional\AIM.dll, optional\archiver.dll and optional\VTO.dll[/td][td]optional, small speed-up[/td][td][b]recommended[/b], noticeably faster[/td][/tr]
 [tr][td]Win32\Mp3dec.asi (installed with the zip)[/td][td]the original works fine too, ours is a bit faster[/td][td][b]needed[/b], stops the freeze on music change[/td][/tr]
 [/table]
 
-[b]AIM.dll[/b] (images) and [b]archiver.dll[/b] (game archives) in the [i]optional[/i] folder are our rewritten versions of the game's own libraries, with optimizations. On a Windows PC the original ones work fine.
+[b]AIM.dll[/b] (images), [b]archiver.dll[/b] (game archives) and [b]VTO.dll[/b] (event videos) in the [i]optional[/i] folder are our rewritten versions of the game's own libraries, with optimizations. On a Windows PC the original ones work fine.
 
 === SECTION: Installation on Windows ===
 [olist]
@@ -105,8 +105,8 @@ To go back, copy your backed-up [i]ddraw_Dll.dll[/i] into the game folder again.
 
 === SECTION: Installing the optimized libraries (recommended on ARM) ===
 [olist]
-[*]In the game folder, copy [i]AIM.dll[/i] and [i]archiver.dll[/i] somewhere safe (in Patrician II the archive library is called [i]Archiver.dll[/i]).
-[*]Copy [i]AIM.dll[/i] and [i]archiver.dll[/i] from the [i]optional[/i] folder into the game folder and allow replacing.
+[*]In the game folder, copy [i]AIM.dll[/i], [i]archiver.dll[/i] and [i]VTO.dll[/i] somewhere safe (in Patrician II the archive library is called [i]Archiver.dll[/i], in Patrician III the video library is called [i]Vto.dll[/i]).
+[*]Copy [i]AIM.dll[/i], [i]archiver.dll[/i] and [i]VTO.dll[/i] from the [i]optional[/i] folder into the game folder and allow replacing.
 [/olist]
 
 To go back, copy your backups into the game folder again.
@@ -139,7 +139,7 @@ You can also change the widescreen size in the game: with the third resolution s
 [tr][td]mods\nosmc.dll[/td][td]speed-up for ARM computers when the original AIM.dll is used[/td][/tr]
 [tr][td]Win32\Mp3dec.asi[/td][td]faster music decoder, replaces the original (no freeze on music change on ARM)[/td][/tr]
 [tr][td]Win32\Aacdec.asi[/td][td]lets the game also play .aac music files[/td][/tr]
-[tr][td]optional\AIM.dll, optional\archiver.dll[/td][td]optimized libraries, not installed automatically (see above)[/td][/tr]
+[tr][td]optional\AIM.dll, optional\archiver.dll, optional\VTO.dll[/td][td]optimized libraries, not installed automatically (see above)[/td][/tr]
 [/table]
 
 === SECTION: Update and uninstall ===
@@ -148,7 +148,7 @@ You can also change the widescreen size in the game: with the third resolution s
 [b]Uninstall:[/b]
 [olist]
 [*]Delete [i]winmm.dll[/i], [i]patrician-launcher.exe[/i], [i]Win32\Aacdec.asi[/i] and the folders [i]mods[/i], [i]optional[/i] and [i]licenses[/i].
-[*]Put back your backups of [i]ddraw_Dll.dll[/i], [i]AIM.dll[/i] and [i]archiver.dll[/i], if you replaced them.
+[*]Put back your backups of [i]ddraw_Dll.dll[/i], [i]AIM.dll[/i], [i]archiver.dll[/i] and [i]VTO.dll[/i], if you replaced them.
 [*]Restore the original [i]Win32\Mp3dec.asi[/i]: on Steam, right-click the game > [b]Properties[/b] > [b]Installed Files[/b] > [b]Verify integrity of game files[/b]. On GOG, reinstall or repair the game in GOG Galaxy.
 [*]On Linux, Steam Deck and Mac, also remove the [i]winmm[/i] launch option or override, if you added it.
 [/olist]

@@ -27,7 +27,7 @@ If it does not, Wine is using its own `winmm.dll`. Set the DLL override `winmm` 
 The game runs there through an x86 translator, and the original graphics and image libraries are slow under it. For smooth play:
 
 1. **Install the renderer** `ddraw_Dll.dll` from [patrician-ddraw](https://github.com/bmx666/patrician-ddraw/releases). Without it the game stutters and lags. Back up the game's `ddraw_Dll.dll` first.
-2. **Install `AIM.dll` and `archiver.dll` from the `optional` folder** of the zip (see *For advanced users* below). They are rewritten with optimizations and are noticeably faster on ARM.
+2. **Install `AIM.dll`, `archiver.dll` and `VTO.dll` from the `optional` folder** of the zip (see *For advanced users* below). They are rewritten with optimizations and are noticeably faster on ARM.
 3. `Win32\Mp3dec.asi` from the zip is already installed. It stops the freeze on every music change.
 
 </details>
@@ -83,7 +83,7 @@ You can also pick the widescreen size in the game: with the third resolution sel
 
 **To update**, close the game and extract the new zip into the same folder. If you changed `mods\settings.ini`, save a copy first.
 
-**To uninstall**, delete `winmm.dll`, `patrician-launcher.exe`, `Win32\Aacdec.asi` and the `mods`, `optional` and `licenses` folders. Then restore the original `Win32\Mp3dec.asi` from the game installer, and your backups of `AIM.dll`, `archiver.dll` and `ddraw_Dll.dll` if you replaced them.
+**To uninstall**, delete `winmm.dll`, `patrician-launcher.exe`, `Win32\Aacdec.asi` and the `mods`, `optional` and `licenses` folders. Then restore the original `Win32\Mp3dec.asi` from the game installer, and your backups of `AIM.dll`, `archiver.dll`, `VTO.dll` and `ddraw_Dll.dll` if you replaced them.
 
 ## Help
 
@@ -110,6 +110,7 @@ On ARM computers they are recommended: the game is noticeably faster with them. 
 
 - **`optional\AIM.dll`** replaces the game's image decoder. It also reads PNG, scales pictures smoothly, and does not need the Apple Silicon fix (`nosmc`). It also loads your own textures from `mods\textures\`: `mods\textures\images\town.png` replaces `images\town.bmp`. Settings are under `[aim]` in `mods\settings.ini`.
 - **`optional\archiver.dll`** replaces the game's archive reader (`Archiver.dll` in Patrician II).
+- **`optional\VTO.dll`** replaces the game's event video player (`Vto.dll` in Patrician III). It decodes the videos itself, without the Intel JPEG library and without a background thread.
 
 ### Sound decoders
 
@@ -157,6 +158,7 @@ Git holds them only as `resources/localization/<lang>.cpr` (LFS). `tools/unpack.
 | `crates/cprtool` | `cprtool` (host tool) |
 | `crates/aim` | `optional\AIM.dll` |
 | `crates/archiver` | `optional\archiver.dll` |
+| `crates/vto` | `optional\VTO.dll` |
 | `crates/aimcodec` | shared codecs, portable (`cargo test -p aimcodec --target <host>`) |
 | `crates/asi`, `asi-mp3`, `asi-aac` | `Win32\Mp3dec.asi`, `Win32\Aacdec.asi` |
 
