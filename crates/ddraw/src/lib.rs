@@ -5,12 +5,20 @@
 //! - [`screen`]: logical screen -> output mapping (scale, letterbox / pillarbox, clip pixels, mouse inverse;
 //!   host-testable).
 //! - [`config`]: `high_res.ini` `[display]` parse / save (desktop size query on Windows; rest host-testable).
+//! - [`color_key`]: `sgl_SetColorKey` state, key applied to BGRA pixels / palettes (host-testable).
+//! - [`image`]: decoded image layout + normalisation (host-testable); `image::aim` = `AIM.dll` decode (Windows x86).
+//! - [`archive`]: resource read over the `arc_*` calls (host-testable); `archive::library` (Windows x86).
+//! - [`error`]: `HRESULT` failures.
 //! - [`mouse`]: client mouse messages -> logical coordinates (`WH_GETMESSAGE` hook on Windows; mapping host-testable).
 //!
 //! The Rust core is written as a whole (shared state: device, textures, clipping, drawing, presentation) and switched
 //! on as one unit; parts without state come first, with host tests.
 
+pub mod archive;
+pub mod color_key;
 pub mod config;
+pub mod error;
+pub mod image;
 pub mod mouse;
 pub mod screen;
 
