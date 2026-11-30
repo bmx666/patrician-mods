@@ -115,7 +115,7 @@ The new [i]AIM.dll[/i] can also read PNG pictures, scale them smoothly and load 
 
 [b]Multiplayer library (optional):[/b] [i]optional\P2\SchnellTransfer.dll[/i] (Patrician II) and [i]optional\P3\Schnelltransfer.dll[/i] (Patrician III) replace the game's network library for LAN games and fix a few of its bugs. Back up the game's file, copy the one of your game into the game folder, and do it on every PC of the session.
 
-[b]Sound system (optional):[/b] [i]optional\mss32.dll[/i] replaces the game's sound system (Miles Sound System) in both games. Back up the game's [i]mss32.dll[/i] (called [i]Mss32.dll[/i] in Patrician II) and copy the new one into the game folder.
+[b]Sound system (optional):[/b] [i]optional\mss32.dll[/i] replaces the game's sound system (Miles Sound System) in both games. Back up the game's [i]mss32.dll[/i] (called [i]Mss32.dll[/i] in Patrician II) and copy the new one into the game folder. It has its own decoders and does not need the [i].asi[/i] files in [i]Win32\[/i]. It plays WAV, MP3 and AAC ([i].aac[/i] and [i].m4a[/i]) without the old limits: surround files are mixed down to stereo, songs loop without gaps, lengths are exact, and the format is read from the file itself, so a renamed file still plays.
 
 === SECTION: Settings ===
 All settings are in [b]mods\settings.ini[/b] in the game folder. Open it with Notepad, change the value and save. Everything is on by default.

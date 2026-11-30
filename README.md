@@ -112,7 +112,7 @@ On ARM computers they are recommended: the game is noticeably faster with them. 
 - **`optional\archiver.dll`** replaces the game's archive reader (`Archiver.dll` in Patrician II).
 - **`optional\VTO.dll`** replaces the game's event video player (`Vto.dll` in Patrician III). It decodes the videos itself, without the Intel JPEG library and without a background thread.
 - **`optional\P2\SchnellTransfer.dll`** and **`optional\P3\Schnelltransfer.dll`** replace the game's network library (multiplayer over LAN) of Patrician II and Patrician III. They are not faster; they fix a few bugs of the originals (a cut message on a full socket, a changed game description no longer found by a search). Use the one of your game, on every PC of the session. Install it when the original multiplayer does not work for you.
-- **`optional\mss32.dll`** replaces the game's sound system (Miles Sound System, `Mss32.dll` in Patrician II) in both games: sound effects, music, ambience and tutorial voice, with the low-pass filter built in. It uses the MP3 and AAC decoders in `Win32\` as before.
+- **`optional\mss32.dll`** replaces the game's sound system (Miles Sound System, `Mss32.dll` in Patrician II) in both games: sound effects, music, ambience and tutorial voice, with the low-pass filter built in. It has its own decoders and does not need the `.asi` files in `Win32\`. It plays WAV, MP3 and AAC (`.aac` and `.m4a`) without the old limits: surround files are mixed down to stereo, songs loop without gaps, lengths are exact, and the format is read from the file itself, so a renamed file still plays.
 
 ### Sound decoders
 
@@ -163,7 +163,7 @@ Git holds them only as `resources/localization/<lang>.cpr` (LFS). `tools/unpack.
 | `crates/vto` | `optional\VTO.dll` |
 | `crates/schnell-p2`, `schnell-p3` | `optional\P2\SchnellTransfer.dll`, `optional\P3\Schnelltransfer.dll` |
 | `crates/schnell` | shared LAN multiplayer protocol, portable, multi-player session tests (`cargo test -p schnell --target <host>`) |
-| `crates/mss32` | `optional\mss32.dll`; sound system, portable parts tested on the host (`cargo test -p mss32 --target <host>`) |
+| `crates/mss32` | `optional\mss32.dll`; sound system with built-in WAV, MP3 and AAC decoders, tested on the host (`cargo test -p mss32 --target <host>`) |
 | `crates/aimcodec` | shared codecs, portable (`cargo test -p aimcodec --target <host>`) |
 | `crates/asi`, `asi-mp3`, `asi-aac` | `Win32\Mp3dec.asi`, `Win32\Aacdec.asi` |
 
@@ -173,4 +173,4 @@ Git holds them only as `resources/localization/<lang>.cpr` (LFS). `tools/unpack.
 
 ## License
 
-[MIT](LICENSE). The sound decoders keep their own licenses: minimp3 is CC0 (`crates/asi-mp3/c/LICENSE.minimp3`). FAAD3 is LGPL-2.1-or-later (`crates/asi-aac/faad3/COPYING`, `crates/asi-aac/faad3/UPSTREAM`). nosmc uses [iced-x86](https://github.com/icedland/iced) (MIT). *Patrician II* and *Patrician III* are trademarks of their respective owners. This project is not affiliated with them.
+[MIT](LICENSE). The sound decoders keep their own licenses: minimp3 is CC0 (`crates/asi-mp3/c/LICENSE.minimp3`). FAAD3 is LGPL-2.1-or-later (`crates/asi-aac/faad3/COPYING`, `crates/asi-aac/faad3/UPSTREAM`). Both are built into `Mp3dec.asi` / `Aacdec.asi` and into `optional\mss32.dll`. nosmc uses [iced-x86](https://github.com/icedland/iced) (MIT). *Patrician II* and *Patrician III* are trademarks of their respective owners. This project is not affiliated with them.
