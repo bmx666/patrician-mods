@@ -1,11 +1,177 @@
 //! Game resolution on the verified Patrician III executable (spec/ddraw.md §4): the four layout sizes and their
-//! Options labels, the fast-forward map layout check, map asset / original map recognition and the sidebar / top bar
-//! stretch. Host-testable; the executable patches and hooks come with the core.
+//! Options labels, the fast-forward map layout check, map asset / original map recognition, the sidebar / top bar
+//! stretch, build identities and the instruction patch table. Host-testable; [`hook`] (Windows x86) applies the
+//! patches and runs the hooks.
 
 use crate::config::DisplaySize;
 use crate::error::{zeroed, Error};
+use crate::game;
 use crate::image::DecodedImage;
 use std::ffi::CStr;
+
+#[cfg(all(windows, target_arch = "x86"))]
+pub mod hook;
+
+/// SHA-256 of the executable's `.rdata` raw data. The GOG, Steam and p3-lib modloader executables are one build (Steam
+/// encrypts `.text` until startup, the modloader adds an import section); `.rdata` and the link time identify it.
+pub const EXECUTABLE_RDATA_SHA256: [u8; 32] = [
+    0x1f, 0x5b, 0x5a, 0xb4, 0xb9, 0x9f, 0x30, 0x44, 0x2a, 0x84, 0x75, 0xb9, 0x97, 0xe9, 0x2a, 0x2c, //
+    0x26, 0x9a, 0x0d, 0xcf, 0x1a, 0xab, 0xad, 0x16, 0x46, 0xf8, 0x96, 0xd7, 0xe4, 0x2b, 0xc6, 0x5a,
+];
+/// `AIM.dll` link time; Steam's copy differs from GOG's in one header byte, so its `.text` identifies it.
+pub const AIM_TIMESTAMP: u32 = 0x39d3_5554;
+pub const AIM_TEXT_SHA256: [u8; 32] = [
+    0xe7, 0xa3, 0xbc, 0x55, 0xa3, 0x12, 0xc3, 0x47, 0xfc, 0xf9, 0xaf, 0x09, 0xa2, 0xd6, 0xac, 0xec, //
+    0x22, 0x7b, 0xe0, 0x5e, 0xff, 0x41, 0x97, 0x18, 0x60, 0x73, 0x06, 0xe0, 0xca, 0xa7, 0x4d, 0x8f,
+];
+/// `AIM.dll` call of its BMP decoder (RVA 0x3fd0), redirected for the fast-forward map.
+pub const AIM_DECODE_CALL_RVA: usize = 0x2984;
+pub const AIM_DECODE_CALL_ORIGINAL: [u8; 5] = [0xe8, 0x47, 0x16, 0, 0];
+pub const AIM_DECODER_RVA: usize = 0x3fd0;
+
+/// Target of the 5-byte relative call / jump `bytes` at address `site`.
+pub fn call_target(site: usize, bytes: &[u8; 5]) -> usize {
+    let displacement = i32::from_le_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]);
+    site.wrapping_add(5).wrapping_add(displacement as usize)
+}
+
+/// One verified instruction range replaced by a 5-byte jump to a stub (which continues after the range) or a call.
+pub struct Patch {
+    pub rva: usize,
+    pub original: &'static [u8],
+    /// `e8` call (the range is one call) instead of an `e9` jump.
+    pub call: bool,
+    /// Only with the fast-forward map override.
+    pub needs_map: bool,
+}
+
+const fn jump(rva: usize, original: &'static [u8]) -> Patch {
+    Patch { rva, original, call: false, needs_map: false }
+}
+
+const fn call(rva: usize, original: &'static [u8], needs_map: bool) -> Patch {
+    Patch { rva, original, call: true, needs_map }
+}
+
+/// Options screen size switch (800x600 / 1024x768 / 1280x1024 by colour depth index).
+const OPTIONS_BYTES: [u8; 67] = [
+    0x8a, 0x41, 0x1f, 0x84, 0xc0, 0x75, 0x12, 0xc7, 0x44, 0x24, 0x4c, 0x20, 0x03, 0, 0, 0xc7, //
+    0x44, 0x24, 0x50, 0x58, 0x02, 0, 0, 0xeb, 0x2a, 0x3c, 0x01, 0x75, 0x12, 0xc7, 0x44, 0x24, //
+    0x4c, 0, 0x04, 0, 0, 0xc7, 0x44, 0x24, 0x50, 0, 0x03, 0, 0, 0xeb, 0x14, 0x3c, 0x02, 0x75, //
+    0x10, 0xc7, 0x44, 0x24, 0x4c, 0, 0x05, 0, 0, 0xc7, 0x44, 0x24, 0x50, 0, 0x04, 0, 0,
+];
+const SCENE_BEFORE_BYTES: [u8; 58] = [
+    0x48, 0x74, 0x27, 0x48, 0x74, 0x12, 0xc7, 0x44, 0x24, 0x3c, 0x20, 0x03, 0, 0, 0xc7, 0x44, //
+    0x24, 0x40, 0x58, 0x02, 0, 0, 0xeb, 0x22, 0xc7, 0x44, 0x24, 0x3c, 0, 0x05, 0, 0, 0xc7, 0x44, //
+    0x24, 0x40, 0, 0x04, 0, 0, 0xeb, 0x10, 0xc7, 0x44, 0x24, 0x3c, 0, 0x04, 0, 0, 0xc7, 0x44, //
+    0x24, 0x40, 0, 0x03, 0, 0,
+];
+const SCENE_AFTER_BYTES: [u8; 66] = [
+    0x3b, 0xc3, 0x75, 0x12, 0xc7, 0x44, 0x24, 0x24, 0x20, 0x03, 0, 0, 0xc7, 0x44, 0x24, 0x28, //
+    0x58, 0x02, 0, 0, 0xeb, 0x2c, 0x83, 0xf8, 0x01, 0x75, 0x12, 0xc7, 0x44, 0x24, 0x24, 0, 0x04, //
+    0, 0, 0xc7, 0x44, 0x24, 0x28, 0, 0x03, 0, 0, 0xeb, 0x15, 0x83, 0xf8, 0x02, 0x75, 0x10, 0xc7, //
+    0x44, 0x24, 0x24, 0, 0x05, 0, 0, 0xc7, 0x44, 0x24, 0x28, 0, 0x04, 0, 0,
+];
+/// `mov eax, [0x6dcce0]` (screen width).
+const WIDTH_BYTES: [u8; 5] = [0xa1, 0xe0, 0xcc, 0x6d, 0];
+
+/// Patches in the order [`hook`] pairs them with their entries.
+pub const PATCHES: [Patch; 18] = [
+    call(0x12c5, &[0xe8, 0xc6, 0x39, 0x0b, 0x00], true), // fast-forward map element layout
+    jump(0x23bbd, &OPTIONS_BYTES),
+    jump(0x32d1e, &SCENE_BEFORE_BYTES),
+    jump(0x63fbb, &SCENE_AFTER_BYTES),
+    jump(0x29ac0, &WIDTH_BYTES), // sidebar
+    jump(0x29fe0, &WIDTH_BYTES), // top bar
+    jump(0x5e6e0, &[0x89, 0x8d, 0xb8, 0x01, 0, 0]), // Options opened
+    jump(0x5eec9, &[0x8b, 0x14, 0x8d, 0x38, 0xae, 0x69, 0]), // resolution label
+    jump(0x5cf6e, &[0x89, 0x86, 0x64, 0x01, 0, 0]), // colour depth loaded
+    call(0x29cc5, &[0xe8, 0xf7, 0x55, 0x22, 0x00], true), // accelMap.ini load
+    call(0x5f271, &[0xe8, 0x3a, 0x86, 0x06, 0x00], false), // Options button hit test
+    call(0x5f2ae, &[0xe8, 0x5d, 0x3a, 0xfa, 0xff], false), // resolution decrement
+    call(0x5f2d0, &[0xe8, 0xeb, 0x39, 0xfa, 0xff], false), // resolution increment
+    call(0x5f2dd, &[0xe8, 0xbe, 0x3a, 0xfa, 0xff], false), // colour depth decrement
+    call(0x5f2ea, &[0xe8, 0x71, 0x3a, 0xfa, 0xff], false), // colour depth increment
+    call(0x5f240, &[0xe8, 0x0b, 0x10, 0, 0], false),       // Escape
+    call(0x600dd, &[0xe8, 0x6e, 0x01, 0, 0], false),       // Cancel
+    call(0x601b9, &[0xe8, 0x52, 0xdd, 0xff, 0xff], false), // Apply
+];
+/// Code range holding every patch, made writable as one span.
+pub const PATCH_START: usize = 0x1000;
+pub const PATCH_END: usize = 0x63ffd;
+/// The 1280-wide accelerated map layout used for every wider size: `jne` -> `jb`.
+pub const MAP_WIDTH_BRANCH_RVA: usize = 0x29ae0;
+pub const MAP_WIDTH_BRANCH_ORIGINAL: [u8; 6] = [0x0f, 0x85, 0xff, 0x01, 0, 0];
+pub const MAP_WIDTH_BRANCH_REPLACEMENT: [u8; 6] = [0x0f, 0x82, 0xff, 0x01, 0, 0];
+
+/// Result of the Options Apply button, from the core.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ApplyResult {
+    Applied,
+    /// Applied for this session; `high_res.ini` not saved. Text empty = default message.
+    AppliedNotSaved(String),
+    /// Size kept. Text empty = default message.
+    Failed(String),
+}
+
+const K: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, //
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, //
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, //
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, //
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, //
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, //
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, //
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+fn compress(state: &mut [u32; 8], block: &[u8]) {
+    let mut w = [0u32; 64];
+    for (word, bytes) in w.iter_mut().zip(block.chunks_exact(4)) {
+        *word = u32::from_be_bytes(bytes.try_into().unwrap());
+    }
+    for i in 16..64 {
+        let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+        let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+        w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+    }
+    let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
+    for (k, w) in K.iter().zip(w) {
+        let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+        let choice = (e & f) ^ (!e & g);
+        let t1 = h.wrapping_add(s1).wrapping_add(choice).wrapping_add(*k).wrapping_add(w);
+        let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+        let majority = (a & b) ^ (a & c) ^ (b & c);
+        (h, g, f, e, d, c, b, a) = (g, f, e, d.wrapping_add(t1), c, b, a, t1.wrapping_add(s0.wrapping_add(majority)));
+    }
+    for (value, add) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+        *value = value.wrapping_add(add);
+    }
+}
+
+/// SHA-256 of `data`.
+pub fn sha256(data: &[u8]) -> [u8; 32] {
+    let mut state: [u32; 8] =
+        [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    let full = data.len() / 64 * 64;
+    let mut tail = data[full..].to_vec();
+    tail.push(0x80);
+    tail.resize(if tail.len() <= 56 { 56 } else { 120 }, 0);
+    tail.extend_from_slice(&(data.len() as u64).wrapping_mul(8).to_be_bytes());
+    for block in data[..full].chunks_exact(64).chain(tail.chunks_exact(64)) {
+        compress(&mut state, block);
+    }
+    let mut digest = [0u8; 32];
+    for (bytes, value) in digest.chunks_exact_mut(4).zip(state) {
+        bytes.copy_from_slice(&value.to_be_bytes());
+    }
+    digest
+}
+
+/// True when the PE file `bytes` has link time `timestamp` and its section `name` has SHA-256 `expected`.
+pub fn section_matches(bytes: &[u8], timestamp: u32, name: &[u8], expected: &[u8; 32]) -> bool {
+    game::section(bytes, timestamp, name).is_some_and(|section| sha256(section) == *expected)
+}
 
 /// Layout sizes in Options order; index 0 is the original size.
 pub const SIZES: [DisplaySize; 4] = [
@@ -152,6 +318,75 @@ mod tests {
 
     const fn size(width: u32, height: u32) -> DisplaySize {
         DisplaySize { width, height }
+    }
+
+    fn digest(hex: &str) -> [u8; 32] {
+        let mut out = [0u8; 32];
+        for (byte, pair) in out.iter_mut().zip(hex.as_bytes().chunks(2)) {
+            *byte = u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap();
+        }
+        out
+    }
+
+    #[test]
+    fn sha256_vectors() {
+        assert_eq!(sha256(b""), digest("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
+        assert_eq!(sha256(b"abc"), digest("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+        assert_eq!(
+            sha256(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+            digest("248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1")
+        );
+        assert_eq!(
+            sha256(&vec![b'a'; 1_000_000]),
+            digest("cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0")
+        );
+    }
+
+    #[test]
+    fn patch_table() {
+        let mut ranges: Vec<_> = PATCHES.iter().map(|p| (p.rva, p.rva + p.original.len())).collect();
+        ranges.push((MAP_WIDTH_BRANCH_RVA, MAP_WIDTH_BRANCH_RVA + MAP_WIDTH_BRANCH_ORIGINAL.len()));
+        ranges.sort();
+        assert!(ranges.windows(2).all(|pair| pair[0].1 <= pair[1].0));
+        assert!(ranges[0].0 >= PATCH_START);
+        assert_eq!(ranges.last().unwrap().1, PATCH_END);
+        for patch in &PATCHES {
+            assert!(patch.original.len() >= 5);
+            if patch.call {
+                assert_eq!((patch.original[0], patch.original.len()), (0xe8, 5));
+            }
+            assert!(!patch.needs_map || patch.call);
+        }
+        assert_eq!(PATCHES.iter().filter(|p| p.needs_map).count(), 2);
+    }
+
+    #[test]
+    fn call_targets() {
+        let aim = 0x1000_0000;
+        assert_eq!(call_target(aim + AIM_DECODE_CALL_RVA, &AIM_DECODE_CALL_ORIGINAL), aim + AIM_DECODER_RVA);
+        assert_eq!(call_target(0x40_12c5, PATCHES[0].original.try_into().unwrap()), 0x4b_4c90);
+        assert_eq!(call_target(0x45_f2ae, &[0xe8, 0x5d, 0x3a, 0xfa, 0xff]), 0x40_2d10);
+    }
+
+    #[test]
+    fn verified_section() {
+        let mut file = vec![0u8; 132];
+        file[..2].copy_from_slice(b"MZ");
+        file[0x3c] = 64;
+        file[64..68].copy_from_slice(b"PE\0\0");
+        file[68..70].copy_from_slice(&0x14cu16.to_le_bytes());
+        file[70] = 1;
+        file[72..76].copy_from_slice(&7u32.to_le_bytes());
+        file[88..93].copy_from_slice(b".text");
+        file[104] = 3;
+        file[108] = 128;
+        file[128..131].copy_from_slice(b"abc");
+        let expected = digest("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert!(section_matches(&file, 7, b".text", &expected));
+        assert!(!section_matches(&file, 8, b".text", &expected));
+        assert!(!section_matches(&file, 7, b".rdata", &expected));
+        file[129] = b'x';
+        assert!(!section_matches(&file, 7, b".text", &expected));
     }
 
     #[test]

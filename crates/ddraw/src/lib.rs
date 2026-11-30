@@ -17,7 +17,8 @@
 //!   overlay text host-testable; `presentation::gpu` Windows x86).
 //! - [`game`]: executable identification, PE header / section reads, frame limiter bytes (`game::executable` Windows).
 //! - [`legacy`]: old SGL render state values (z buffer, z write, fog, culling, polygon mode).
-//! - [`resolution`]: layout sizes / labels, fast-forward map checks, sidebar / top bar stretch (host-testable).
+//! - [`resolution`]: layout sizes / labels, fast-forward map checks, sidebar / top bar stretch, build digests, patch
+//!   table (host-testable); `resolution::hook` = executable patches, Options / map hooks, frame limiter (Windows x86).
 //! - [`window_binding`]: the executable's `USER32` window placement / capture / cursor imports redirected for the game
 //!   window (import slot lookup host-testable; `window_binding::hook` Windows x86).
 //! - [`mouse`]: client mouse messages -> logical coordinates (`WH_GETMESSAGE` hook on Windows; mapping host-testable).
