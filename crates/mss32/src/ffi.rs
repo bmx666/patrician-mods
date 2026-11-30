@@ -1,27 +1,25 @@
-//! The exports: the 43 `AIL_*` functions both games import (`__stdcall`, decorated names `_AIL_x@N`), and what
-//! the codec DLLs import (`_RIB_provider_library_handle@0`, `RIB_register_interface`,
-//! `RIB_unregister_interface`, `_AIL_mem_alloc_lock@4`, `_AIL_mem_free_lock@4`, `_AIL_MMX_available@0`).
+//! The exports: the 43 `AIL_*` functions both games import (`__stdcall`, decorated names `_AIL_x@N`). The
+//! decoders are built in: nothing the codec DLLs (`Win32\*.asi`, `Lowpass.flt`) import is exported, they are
+//! not loaded.
 //!
 //! Each export is a jump thunk (C symbol = the exact export name, as `crates/winmm`) to a `__stdcall` body,
 //! which pops the arguments itself.
 //!
 //! Locks: [`STATE`] (the DLL state; the output thread takes it to mix), [`OUTPUT`] (the device). The output is
 //! closed with neither held by the caller (its thread needs [`STATE`]); voices are dropped after unlocking
-//! (closing a codec stream may take time).
+//! (closing a stream frees its decoder and file).
 
 use crate::api::{State, DRIVER, FILTER};
-use crate::asi::{Codec, Source};
-use crate::filter;
-use crate::rib::{self, Entry};
-use crate::sys::{self, Module, Output};
+use crate::filter::{self, AttributeEntry};
+use crate::source::Source;
+use crate::sys::{self, Output};
 use crate::wav;
 use core::ffi::c_void;
 use std::ffi::CStr;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard};
 
 static STATE: Mutex<State> = Mutex::new(State::new());
 static OUTPUT: Mutex<Option<Output>> = Mutex::new(None);
-static MODULES: Mutex<Vec<Module>> = Mutex::new(Vec::new());
 static TEXTS: Mutex<Texts> = Mutex::new(Texts { error: [0; 256], redist: [0; 260], previous: [0; 260] });
 
 /// Strings handed to the game (stay valid until the next call that changes them).
@@ -87,49 +85,34 @@ unsafe extern "system" fn set_redist_directory(dir: *const u8) -> *const u8 {
     let n = new.len().min(t.redist.len() - 1);
     t.redist = [0; 260];
     t.redist[..n].copy_from_slice(&new[..n]);
-    state().redist = String::from_utf8_lossy(&new[..n]).into_owned();
     t.previous.as_ptr()
 }
 
 unsafe extern "system" fn startup() -> i32 {
-    let dir = {
+    {
         let mut s = state();
         if s.started {
             return 1;
         }
         s.started = true;
-        s.redist.clone()
-    };
-    let (modules, names) = sys::load_codecs(&dir);
-    let codecs = Codec::all();
+    }
     pcore::log!(
         TAG,
-        "startup: {} codec DLL(s) in \"{}\" ({}), decoders: {}",
-        names.len(),
-        dir,
-        names.join(", "),
-        codecs.iter().map(|c| format!("{} {}", c.name, c.patterns.join(";"))).collect::<Vec<_>>().join(", ")
+        "startup: built-in decoders WAV (PCM / float / A-law / mu-law / MS + IMA ADPCM / MPEG), MPEG audio \
+         Layer I-III (minimp3), AAC-LC / HE-AAC v1 v2 up to 8 ch (FAAD3) in ADTS and MP4"
     );
-    lock(&MODULES).extend(modules);
-    state().codecs = codecs;
     1
 }
 
 unsafe extern "system" fn shutdown() {
     close_output();
-    let (voices, codecs) = {
+    let voices = {
         let mut s = state();
         let voices = s.close_driver(DRIVER);
         s.started = false;
-        (voices, core::mem::take(&mut s.codecs))
+        voices
     };
     drop(voices);
-    for c in &codecs {
-        c.shutdown();
-    }
-    drop(codecs);
-    let modules = core::mem::take(&mut *lock(&MODULES));
-    sys::unload_codecs(modules);
 }
 
 unsafe extern "system" fn last_error() -> *const u8 {
@@ -171,10 +154,6 @@ unsafe extern "system" fn file_read(name: *const u8, dest: *mut c_void) -> *mut 
         core::ptr::copy_nonoverlapping(data.as_ptr(), to.cast::<u8>(), data.len());
     }
     to
-}
-
-unsafe extern "system" fn mmx_available() -> i32 {
-    1
 }
 
 // ---- driver ----
@@ -296,7 +275,7 @@ unsafe extern "system" fn set_sample_file(s: u32, image: *const u8, _block: i32)
     state().set_sample_pcm(s, pcm)
 }
 
-/// `AIL_set_named_sample_file(S, name, image, size, block)`: WAV, or decoded by the codec of `name`'s extension.
+/// `AIL_set_named_sample_file(S, name, image, size, block)`: any built-in format (by content, else by `name`).
 unsafe extern "system" fn set_named_sample_file(
     s: u32,
     name: *const u8,
@@ -307,8 +286,7 @@ unsafe extern "system" fn set_named_sample_file(
     let pcm = if image.is_null() || size <= 0 {
         None
     } else {
-        let codecs: Vec<Arc<Codec>> = state().codecs.clone();
-        State::decode_image(&codecs, &text(name), core::slice::from_raw_parts(image, size as usize))
+        State::decode_image(&text(name), core::slice::from_raw_parts(image, size as usize))
     };
     state().set_sample_pcm(s, pcm)
 }
@@ -373,12 +351,12 @@ unsafe extern "system" fn open_filter(provider: u32, dig: u32) -> u32 {
 unsafe extern "system" fn enumerate_filter_sample_attributes(
     provider: u32,
     next: *mut u32,
-    entry: *mut Entry,
+    entry: *mut AttributeEntry,
 ) -> i32 {
     if provider != FILTER || next.is_null() || next.read_unaligned() != 0 {
         return 0;
     }
-    put(entry, Entry { ty: rib::ATTRIBUTE, name: filter::CUTOFF_NAME.as_ptr(), token: 0, subtype: rib::FLOAT });
+    put(entry, AttributeEntry::cutoff());
     put(next, 1);
     1
 }
@@ -402,20 +380,20 @@ unsafe extern "system" fn open_stream(dig: u32, name: *const u8, _size: i32) -> 
     if name.is_null() {
         return core::ptr::null_mut();
     }
-    let codecs = {
+    {
         let mut s = state();
         if s.driver(dig).is_none() {
             s.set_error("No driver");
             return core::ptr::null_mut();
         }
-        s.codecs.clone()
-    };
+    }
     let file_name = text(name);
     let Some(source) = sys::open_file(CStr::from_ptr(name.cast())).and_then(Source::file) else {
         state().set_error("File not found");
         return core::ptr::null_mut();
     };
-    let Some(feed) = State::stream_feed(&codecs, &file_name, source) else {
+    let Some(feed) = State::stream_feed(&file_name, source) else {
+        pcore::log!(TAG, "open_stream \"{file_name}\": no audio found");
         state().set_error("No decoder for the file");
         return core::ptr::null_mut();
     };
@@ -471,30 +449,6 @@ unsafe extern "system" fn stream_ms_position(h: *mut StreamBlock, total: *mut i3
 
 unsafe extern "system" fn set_stream_ms_position(h: *mut StreamBlock, ms: i32) {
     state().set_stream_ms(stream_of(h), ms)
-}
-
-// ---- RIB ----
-
-unsafe extern "system" fn provider_library_handle() -> u32 {
-    rib::library_handle()
-}
-
-unsafe extern "system" fn register_interface(
-    provider: u32,
-    name: *const u8,
-    count: i32,
-    entries: *const Entry,
-) -> i32 {
-    rib::register(provider, name, count, entries)
-}
-
-unsafe extern "system" fn unregister_interface(
-    provider: u32,
-    name: *const u8,
-    count: i32,
-    entries: *const Entry,
-) -> i32 {
-    rib::unregister(provider, name, count, entries)
 }
 
 // ---- export thunks ----
@@ -556,8 +510,4 @@ exports! {
     "_AIL_stream_volume@4" => x_stream_volume => stream_volume,
     "_AIL_waveOutClose@4" => x_wave_out_close => wave_out_close,
     "_AIL_waveOutOpen@16" => x_wave_out_open => wave_out_open,
-    "_AIL_MMX_available@0" => x_mmx_available => mmx_available,
-    "_RIB_provider_library_handle@0" => x_provider_library_handle => provider_library_handle,
-    "RIB_register_interface" => x_register_interface => register_interface,
-    "RIB_unregister_interface" => x_unregister_interface => unregister_interface,
 }

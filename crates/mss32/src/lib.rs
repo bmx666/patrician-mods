@@ -1,15 +1,20 @@
 //! `mss32.dll` of Patrician II / III: the part of the Miles Sound System 6 (RAD Game Tools; P2 ships 6.1d, P3
 //! 6.0i) that the games use, without the original. Same exports and results for the games (spec/codecs.md §8).
+//! The decoders are built in: no `Win32\*.asi` codec and no `Win32\Lowpass.flt` is loaded.
 //!
-//! - [`wav`]: RIFF WAVE images (sound effects in the archives: IMA ADPCM, 44.1 kHz; PCM 8 / 16 bit), decoded to
-//!   16-bit PCM.
+//! - [`source`]: bytes of a file or a memory image, read at any offset.
+//! - [`decode`]: format by content (else by extension), whole decodes of sample images.
+//! - [`wav`]: RIFF WAVE / RF64 (PCM, float, A-law, mu-law, MS / IMA ADPCM, MPEG in WAV, extensible, any channel
+//!   count), streamed.
+//! - [`mp3`]: MPEG audio Layer I / II / III (minimp3), frame index, LAME gapless.
+//! - [`aac`]: AAC-LC / HE-AAC v1 / v2 up to 8 channels (FAAD3) in ADTS or MP4 / M4A ([`mp4`]).
+//! - [`framed`]: playback of an indexed stream of coded frames (exact length and seek, gapless trim).
 //! - [`filter`]: the "LowPass Filter" of `Win32\Lowpass.flt` (2-pole Butterworth), built in.
-//! - [`rib`]: the provider registry the codec DLLs register with (`RIB_register_interface`).
-//! - [`asi`]: host of the `Win32\*.asi` codecs (MP3, AAC): decoding of streams and of non-WAV sample files.
 //! - [`mixer`]: voices (samples and streams), resampling, volume, pan, filter, mix to 16-bit stereo.
 //! - [`api`]: the state of the DLL and the bodies of the `AIL_*` exports (handles as numbers; host-testable).
-//! - `sys` (Windows): waveOut output thread, files, heap, codec DLL loading.
+//! - `sys` (Windows): waveOut output thread, files, heap.
 //! - `ffi` (32-bit Windows): the exports with the decorated names the games import (`_AIL_startup@0`, ...).
+//! - `math` (32-bit Windows): SSE2 C math for FAAD3.
 //!
 //! Game use (P2 0x43c0f0, P3 0x441e10; both games identical, 43 imports):
 //! 1. `AIL_set_redist_directory("./win32")`, `AIL_startup`, `AIL_set_preference(DIG_USE_WAVEOUT, 0)`.
@@ -27,11 +32,15 @@
 
 #![allow(clippy::missing_safety_doc)]
 
+pub mod aac;
 pub mod api;
-pub mod asi;
+pub mod decode;
 pub mod filter;
+pub mod framed;
 pub mod mixer;
-pub mod rib;
+pub mod mp3;
+pub mod mp4;
+pub mod source;
 pub mod wav;
 
 #[cfg(all(windows, target_arch = "x86"))]
@@ -39,6 +48,9 @@ mod sys;
 
 #[cfg(all(windows, target_arch = "x86"))]
 mod ffi;
+
+#[cfg(all(windows, target_arch = "x86"))]
+mod math;
 
 /// Sample / stream status (`AIL_sample_status`, `AIL_stream_status`).
 pub const SMP_FREE: u32 = 1;

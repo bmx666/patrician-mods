@@ -14,6 +14,28 @@ pub const NAME: &[u8] = b"LowPass Filter\0";
 /// The one sample attribute / preference.
 pub const CUTOFF_NAME: &[u8] = b"Lowpass Cutoff\0";
 pub const DEFAULT_CUTOFF: f32 = 100.0;
+
+/// `RIB_INTERFACE_ENTRY` of `AIL_enumerate_filter_sample_attributes` (16 bytes on x86): type, name, token,
+/// subtype.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct AttributeEntry {
+    pub ty: u32,
+    pub name: *const u8,
+    pub token: usize,
+    pub subtype: u32,
+}
+
+/// `RIB_ATTRIBUTE`, `RIB_FLOAT`.
+pub const ATTRIBUTE: u32 = 1;
+pub const FLOAT: u32 = 4;
+
+impl AttributeEntry {
+    /// The one attribute: "Lowpass Cutoff", float.
+    pub fn cutoff() -> Self {
+        Self { ty: ATTRIBUTE, name: CUTOFF_NAME.as_ptr(), token: 0, subtype: FLOAT }
+    }
+}
 const MIN_CUTOFF: f32 = 20.0;
 const GUARD: f32 = 1e-10;
 

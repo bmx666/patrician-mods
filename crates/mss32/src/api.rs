@@ -12,16 +12,15 @@
 //! - The output is always waveOut (`DIG_USE_WAVEOUT` is stored only); the device is named so that the games accept
 //!   it ("Emulated" would make them retry).
 //! - `AIL_set_sample_file` / `AIL_set_named_sample_file` decode the image at once (Miles plays it from the game's
-//!   memory); volume and pan stay as they were (set by `AIL_init_sample`).
+//!   memory); volume and pan stay as they were (set by `AIL_init_sample`). Any format of [`crate::decode`].
 //! - Streams decode on the mixing thread from the file; no stream buffer (`AIL_open_stream` size unused),
-//!   `AIL_service_stream` does nothing.
+//!   `AIL_service_stream` does nothing. Length and position are exact (frame index), not Miles' bit-rate estimate.
 
-use crate::asi::{self, AsiFeed, Codec, Source};
 use crate::filter::{self, Lowpass};
-use crate::mixer::{Feed, Mixer, PcmFeed, Voice};
-use crate::wav::{self, Pcm};
-use crate::{DIG_USE_WAVEOUT, MAX_VOLUME, SMP_FREE, SP_FILTER};
-use std::sync::Arc;
+use crate::mixer::{Feed, Mixer, Voice};
+use crate::source::Source;
+use crate::wav::Pcm;
+use crate::{decode, DIG_USE_WAVEOUT, MAX_VOLUME, SMP_FREE, SP_FILTER};
 
 pub const DRIVER: u32 = 0x4D53_0001;
 pub const SAMPLE_BASE: u32 = 0x4D53_1000;
@@ -51,11 +50,9 @@ pub struct Driver {
 
 pub struct State {
     pub prefs: [i32; 64],
-    pub redist: String,
     pub error: Vec<u8>,
     pub started: bool,
     pub driver: Option<Driver>,
-    pub codecs: Vec<Arc<Codec>>,
     voices: Vec<Option<Voice>>,
 }
 
@@ -69,11 +66,9 @@ impl State {
     pub const fn new() -> Self {
         Self {
             prefs: [0; 64],
-            redist: String::new(),
             error: Vec::new(),
             started: false,
             driver: None,
-            codecs: Vec::new(),
             voices: Vec::new(),
         }
     }
@@ -220,12 +215,9 @@ impl State {
         }
     }
 
-    /// Decodes a sample image: WAV by its RIFF header, else the codec of `name`'s extension.
-    pub fn decode_image(codecs: &[Arc<Codec>], name: &str, image: &[u8]) -> Option<Pcm> {
-        if image.starts_with(b"RIFF") {
-            return wav::decode(image);
-        }
-        asi::decode_all(asi::find(codecs, name)?, image.to_vec())
+    /// Decodes a sample image (format by content, else by `name`'s extension).
+    pub fn decode_image(name: &str, image: &[u8]) -> Option<Pcm> {
+        decode::decode_all(name, image)
     }
 
     pub fn start_sample(&mut self, handle: u32) {
@@ -316,18 +308,9 @@ impl State {
 
     // ---- streams ----
 
-    /// Decoder of a stream file: WAV whole, else the codec of the extension.
-    pub fn stream_feed(codecs: &[Arc<Codec>], name: &str, source: Source) -> Option<Box<dyn Feed>> {
-        let is_wav = name.to_ascii_lowercase().ends_with(".wav");
-        if is_wav {
-            let mut source = source;
-            let mut data = vec![0u8; source.len().min(256 << 20) as usize];
-            let n = source.read_at(Some(0), &mut data);
-            data.truncate(n);
-            return wav::decode(&data).map(|p| Box::new(PcmFeed::new(p)) as Box<dyn Feed>);
-        }
-        let codec = asi::find(codecs, name)?;
-        AsiFeed::open(codec, source).map(|f| Box::new(f) as Box<dyn Feed>)
+    /// Decoder of a stream file (format by content, else by `name`'s extension).
+    pub fn stream_feed(name: &str, source: Source) -> Option<Box<dyn Feed>> {
+        decode::open(name, source)
     }
 
     /// `AIL_open_stream` with the decoder: the stream's sample, 0 = none.

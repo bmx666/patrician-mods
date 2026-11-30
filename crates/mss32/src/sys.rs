@@ -1,4 +1,4 @@
-//! Windows side: waveOut output thread, ANSI file names, the Miles heap, codec DLL loading.
+//! Windows side: waveOut output thread, ANSI file names, the Miles heap.
 //!
 //! Output: `waveOutOpen(WAVE_MAPPER, format, event)`, [`BUFFERS`] buffers of [`BUFFER_MS`] ms. A thread (priority
 //! highest) waits on the event and refills every buffer the device has played with the mix (`mix` callback, run
@@ -85,8 +85,6 @@ extern "system" {
     fn GetProcessHeap() -> Handle;
     fn HeapAlloc(heap: Handle, flags: u32, bytes: usize) -> *mut c_void;
     fn HeapFree(heap: Handle, flags: u32, mem: *mut c_void) -> i32;
-    fn LoadLibraryA(name: *const u8) -> Handle;
-    fn FreeLibrary(module: Handle) -> i32;
 }
 
 /// Buffers queued at the device.
@@ -238,44 +236,5 @@ pub fn alloc(bytes: usize) -> *mut c_void {
 pub fn free(mem: *mut c_void) {
     if !mem.is_null() {
         unsafe { HeapFree(GetProcessHeap(), 0, mem) };
-    }
-}
-
-/// A loaded codec DLL.
-pub struct Module(Handle);
-unsafe impl Send for Module {}
-
-/// Loads every `*.asi` of `dir` (relative to the current directory), each with its own provider handle
-/// (`_RIB_provider_library_handle@0` during its `DllMain`). Names, sorted.
-pub fn load_codecs(dir: &str) -> (Vec<Module>, Vec<String>) {
-    let mut names: Vec<String> = match std::fs::read_dir(if dir.is_empty() { "." } else { dir }) {
-        Ok(rd) => rd
-            .flatten()
-            .filter_map(|e| e.file_name().into_string().ok())
-            .filter(|n| n.to_ascii_lowercase().ends_with(".asi"))
-            .collect(),
-        Err(_) => Vec::new(),
-    };
-    names.sort();
-    let mut modules = Vec::new();
-    let mut loaded = Vec::new();
-    for n in names {
-        let path = if dir.is_empty() { n.clone() } else { format!("{}\\{}", dir.trim_end_matches(['\\', '/']), n) };
-        let Ok(c) = std::ffi::CString::new(path) else { continue };
-        crate::rib::set_loading(crate::rib::new_provider());
-        let m = unsafe { LoadLibraryA(c.as_ptr().cast()) };
-        crate::rib::set_loading(0);
-        if !m.is_null() {
-            modules.push(Module(m));
-            loaded.push(n);
-        }
-    }
-    (modules, loaded)
-}
-
-/// Unloads codec DLLs (their `DllMain` unregisters).
-pub fn unload_codecs(modules: Vec<Module>) {
-    for m in modules {
-        unsafe { FreeLibrary(m.0) };
     }
 }

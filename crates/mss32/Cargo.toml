@@ -1,14 +1,21 @@
 [package]
 name = "mss32"
-description = "Drop-in replacement of the Miles Sound System 6 mss32.dll of Patrician II / III: 2D mixer, waveOut output, WAV / IMA ADPCM samples, host of the Win32\\*.asi codecs, built-in low-pass filter."
+description = "Drop-in replacement of the Miles Sound System 6 mss32.dll of Patrician II / III: 2D mixer, waveOut output, built-in WAV / MP3 (minimp3) / AAC (FAAD3, ADTS and MP4) decoders, built-in low-pass filter."
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license = "MIT AND CC0-1.0 AND LGPL-2.1-or-later"
 rust-version.workspace = true
 repository.workspace = true
+build = "build.rs"
 
 [target.'cfg(windows)'.dependencies]
 pcore.workspace = true
+
+[target.'cfg(all(windows, target_arch = "x86"))'.dependencies]
+libm = "0.2"
+
+[build-dependencies]
+cc = "1"
 
 [lib]
 name = "mss32"

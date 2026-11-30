@@ -24,11 +24,11 @@ pub trait Feed: Send {
     fn rewind(&mut self) -> bool;
     /// To `ms` from the start.
     fn seek_ms(&mut self, ms: u32) -> bool;
-    /// Length as Miles computes it (streams: file bytes / input bytes per second).
+    /// Length of the sound (exact: decoded frames after the gapless trim).
     fn length_ms(&self) -> u32;
 }
 
-/// Feed of a sound decoded whole (WAV streams).
+/// Feed of a sound decoded whole.
 pub struct PcmFeed {
     pcm: Pcm,
     pos: usize,
@@ -234,7 +234,7 @@ impl Voice {
         }
     }
 
-    /// Length in ms (stream: as Miles computes it).
+    /// Length in ms.
     pub fn length_ms(&self) -> i32 {
         if let Some(feed) = self.feed.as_ref() {
             return feed.length_ms() as i32;

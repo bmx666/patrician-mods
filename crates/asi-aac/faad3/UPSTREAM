@@ -1,3 +1,5 @@
 FAAD3 decoder (libfaad) from https://github.com/FreewareAdvancedAudio/faac
 commit 63f5a05b590b958e263be5a6998de7b8dcfda100 (2026-11-18), files unmodified.
-License: LGPL-2.1-or-later (COPYING). Subset: libfaad/*.c except coupling.c (MAX_CHANNELS=2), common/fft,sbr_tables,sfb_tables.
+License: LGPL-2.1-or-later (COPYING). Subset: libfaad/*.c, common/fft,sbr_tables,sfb_tables.
+Users: crates/asi-aac (Aacdec.asi: MAX_CHANNELS=2, without coupling.c, no DAB / DRC),
+crates/mss32 (built-in decoder: MAX_CHANNELS=8 with coupling.c, DAB, DRC).

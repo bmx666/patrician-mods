@@ -1,24 +1,22 @@
 //! A sound session as the games run it (P2 0x43c0f0 .. 0x43e6a0, P3 the same): start-up, effects from archive
 //! images, music streams with fades, endless loop, pause, low-pass on the stream's sample, a one-shot voice
-//! stream that ends, shut-down. The mix is pulled here as the output thread would.
+//! stream that ends, shut-down. The mix is pulled here as the output thread would. Streams are PCM WAV (exact
+//! sample values) and coded MP3 / AAC files made by the test helpers.
 
 mod common;
 
-use common::{fake_image, peak, ramp, register_fake, tone};
+use common::{adts_stream, id3v2, m4a, mp3_frame, peak, ramp, repeat, tone, Gapless};
 use mss32::api::{State, DEVICE_NAME, DRIVER, FILTER, SAMPLE_BASE};
-use mss32::asi::{Codec, Source};
-use mss32::wav;
+use mss32::source::Source;
+use mss32::wav::{self, Pcm};
 use mss32::{DIG_USE_WAVEOUT, SMP_DONE, SMP_FREE, SMP_PLAYING, SMP_STOPPED, SP_FILTER};
 
 const RATE: u32 = 44100;
 
 /// Start-up as the games: preference, 44.1 kHz 16-bit stereo, 20 effect samples.
 fn game_start() -> (State, Vec<u32>) {
-    register_fake();
     let mut s = State::new();
-    s.redist = "./win32".into();
     s.started = true;
-    s.codecs = Codec::all();
     assert_eq!(s.set_preference(DIG_USE_WAVEOUT as u32, 0), 0);
     assert!(!s.uses_waveout());
     let dig = s.open_driver(RATE, 2, 16).expect("driver");
@@ -42,9 +40,13 @@ fn run(s: &mut State, ms: u32) -> Vec<i16> {
     out
 }
 
+/// A stream file of `pcm` (PCM WAV).
+fn wave(pcm: &Pcm) -> Vec<u8> {
+    wav::pcm16_encode(pcm)
+}
+
 fn open(s: &mut State, name: &str, image: Vec<u8>) -> u32 {
-    let codecs = s.codecs.clone();
-    let feed = State::stream_feed(&codecs, name, Source::memory(image)).expect("decoder");
+    let feed = State::stream_feed(name, Source::memory(image)).expect("decoder");
     let h = s.open_stream(DRIVER, feed);
     assert_ne!(h, 0);
     h
@@ -57,7 +59,7 @@ fn effects_like_the_game() {
     let h = samples[3];
     // 0x43d420: init, named file (archive image), pan, volume, start
     s.init_sample(h);
-    let pcm = State::decode_image(&s.codecs, "musik\\MenueSounds\\klick.wav", &image);
+    let pcm = State::decode_image("musik\\MenueSounds\\klick.wav", &image);
     assert_eq!(s.set_sample_pcm(h, pcm), 1);
     assert_eq!(s.sample_status(h), SMP_DONE, "set, not started");
     s.set_sample_pan(h, 0);
@@ -78,7 +80,7 @@ fn effects_like_the_game() {
     s.end_sample(h);
     assert_eq!(s.sample_status(h), SMP_DONE);
     // a broken image: nothing to start
-    assert_eq!(s.set_sample_pcm(h, State::decode_image(&s.codecs, "x.wav", b"RIFF....junk")), 0);
+    assert_eq!(s.set_sample_pcm(h, State::decode_image("x.wav", b"RIFF....junk")), 0);
     s.start_sample(h);
     assert_eq!(s.sample_status(h), SMP_DONE);
     // 0x43bda0: end + release
@@ -93,7 +95,7 @@ fn effects_like_the_game() {
 fn effect_with_low_pass_and_ms_position_queries() {
     let (mut s, samples) = game_start();
     let h = samples[0];
-    let pcm = State::decode_image(&s.codecs, "a.wav", &wav::pcm16_encode(&tone(RATE, 2, 5000.0, 10000.0, 500)));
+    let pcm = State::decode_image("a.wav", &wav::pcm16_encode(&tone(RATE, 2, 5000.0, 10000.0, 500)));
     s.set_sample_pcm(h, pcm);
     // 0x43d420 with the filter flag: the attribute name enumerated from the filter, cutoff 400 Hz
     assert_eq!(s.set_sample_processor(h, SP_FILTER, FILTER), 0);
@@ -116,7 +118,7 @@ fn music_streams_fade_loop_pause_and_close() {
     let (mut s, _) = game_start();
     let song = ramp(22050, 22050); // 1 s, 22.05 kHz
     // 0x43c9a0: open, volume 0, start, endless, then the fade-in (0x43e300) raises the volume each frame
-    let m = open(&mut s, "Musik\\RegionenMusic\\theme.fake", fake_image(&song));
+    let m = open(&mut s, "Musik\\RegionenMusic\\theme.mp3", wave(&song));
     assert_eq!(s.stream_status(m), SMP_DONE as i32, "open, not started");
     s.set_stream_volume(m, 0);
     s.start_stream(m);
@@ -159,7 +161,7 @@ fn one_shot_voice_stream_ends_and_restarts() {
     let (mut s, _) = game_start();
     let voice = tone(RATE, 1, 300.0, 9000.0, 400);
     // 0x43c560 (tutorial voice): open, volume, start; loop count stays 1
-    let v = open(&mut s, "musik\\tutorial_de\\1_1de.fak2", fake_image(&voice));
+    let v = open(&mut s, "musik\\tutorial_de\\1_1de.aac", wave(&voice));
     s.set_stream_volume(v, 127);
     s.start_stream(v);
     let out = run(&mut s, 300);
@@ -180,12 +182,12 @@ fn stream_length_and_seek_as_the_game_uses_them() {
     let (mut s, _) = game_start();
     let song = ramp(44100, 88200); // 2 s
     // 0x43cf30: open, length, close
-    let probe = open(&mut s, "a.fake", fake_image(&song));
+    let probe = open(&mut s, "a.mp3", wave(&song));
     assert_eq!(s.stream_ms(probe).0, 2000);
     s.pause_stream(probe, true);
     s.close_stream(probe);
     // 0x43cce0: open, set position, read it back, start
-    let m = open(&mut s, "a.fake", fake_image(&song));
+    let m = open(&mut s, "a.mp3", wave(&song));
     s.set_stream_ms(m, 1500);
     assert_eq!(s.stream_ms(m).1, 1500);
     s.start_stream(m);
@@ -201,15 +203,13 @@ fn stream_length_and_seek_as_the_game_uses_them() {
 #[test]
 fn files_without_decoder_and_shut_down() {
     let (mut s, samples) = game_start();
-    let codecs = s.codecs.clone();
-    assert!(State::stream_feed(&codecs, "song.ogg", Source::memory(vec![1, 2, 3])).is_none());
-    assert!(State::stream_feed(&codecs, "song.fake", Source::memory(b"ID3 tag, no fake".to_vec())).is_none());
-    // a WAV stream needs no codec
+    assert!(State::stream_feed("song.ogg", Source::memory(vec![1, 2, 3])).is_none());
+    assert!(State::stream_feed("song.mp3", Source::memory(b"ID3 tag, no audio".to_vec())).is_none());
     let image = wav::pcm16_encode(&tone(RATE, 2, 1.0, 1.0, 100));
-    assert!(State::stream_feed(&codecs, "Musik\\SeeschlachtWaves\\k.wav", Source::memory(image)).is_some());
+    assert!(State::stream_feed("Musik\\SeeschlachtWaves\\k.wav", Source::memory(image)).is_some());
     // master volume (0x4b07c0)
     s.set_master_volume(DRIVER, 0);
-    let m = open(&mut s, "x.fake", fake_image(&tone(RATE, 1, 440.0, 9000.0, 300)));
+    let m = open(&mut s, "x.mp3", wave(&tone(RATE, 1, 440.0, 9000.0, 300)));
     s.start_stream(m);
     assert_eq!(peak(&run(&mut s, 50), 0), 0);
     // 0x43bda0 / exit: waveOutClose takes every sample and stream
@@ -221,4 +221,39 @@ fn files_without_decoder_and_shut_down() {
     assert!(s.open_driver(RATE, 2, 16).is_err(), "one driver at a time");
     assert!(State::format_ok(22050, 1, 8));
     assert!(!State::format_ok(44100, 6, 16));
+}
+
+#[test]
+fn coded_streams_like_the_game() {
+    let (mut s, _) = game_start();
+    // music MP3 (ID3 tag first), endless: plays past its end
+    let mut song = id3v2(64);
+    song.extend(repeat(&mp3_frame(true), 40)); // 40 * 1152 frames, about 1045 ms
+    let m = open(&mut s, "Musik\\RegionenMusic\\theme.mp3", song);
+    assert_eq!(s.stream_ms(m).0, (40 * 1152 * 1000 / 44100) as i32, "exact length");
+    s.set_stream_loop_count(m, 0);
+    s.start_stream(m);
+    run(&mut s, 2500);
+    assert_eq!(s.stream_status(m), SMP_PLAYING as i32);
+    s.close_stream(m);
+    // tutorial voice: AAC (ADTS) under an .mp3 name, ID3v2 first, plays once to DONE
+    let mut voice = id3v2(20);
+    voice.extend(adts_stream(false, 20)); // 20 * 1024 frames, 464 ms
+    let v = open(&mut s, "musik\\tutorial_de\\1_1de.mp3", voice);
+    assert_eq!(s.stream_ms(v).0, 464);
+    s.start_stream(v);
+    run(&mut s, 400);
+    assert_eq!(s.stream_status(v), SMP_PLAYING as i32);
+    run(&mut s, 100);
+    assert_eq!(s.stream_status(v), SMP_DONE as i32);
+    s.close_stream(v);
+    // M4A with a seek
+    let a = open(&mut s, "x.m4a", m4a(true, 50, Gapless::Edit(1000, 2112)));
+    assert_eq!(s.stream_ms(a).0, 1000);
+    s.set_stream_ms(a, 900);
+    s.start_stream(a);
+    run(&mut s, 50);
+    assert_eq!(s.stream_status(a), SMP_PLAYING as i32);
+    run(&mut s, 75);
+    assert_eq!(s.stream_status(a), SMP_DONE as i32);
 }
