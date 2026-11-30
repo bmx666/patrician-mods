@@ -13,6 +13,8 @@ pub enum Error {
     OutOfMemory,
     /// `HRESULT_FROM_WIN32(code)`.
     Win32(u32),
+    /// A failure `HRESULT` of a system call, passed on unchanged.
+    Hresult(i32),
 }
 
 impl Error {
@@ -24,6 +26,7 @@ impl Error {
             Self::OutOfMemory => 0x8007_000e,
             Self::Win32(code) if code as i32 <= 0 => code,
             Self::Win32(code) => (code & 0xffff) | 0x8007_0000,
+            Self::Hresult(result) => result as u32,
         };
         value as i32
     }
@@ -50,6 +53,7 @@ mod tests {
         assert_eq!(Error::OutOfMemory.hresult() as u32, 0x8007_000e);
         assert_eq!(Error::Win32(127).hresult() as u32, 0x8007_007f);
         assert_eq!(Error::Win32(0).hresult(), 0);
+        assert_eq!(Error::Hresult(-2005270523).hresult() as u32, 0x887a_0005);
     }
 
     #[test]
