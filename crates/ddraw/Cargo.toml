@@ -1,0 +1,15 @@
+[package]
+name = "ddraw"
+description = "Rust renderer ddraw_Dll.dll of Patrician II / III (port of patrician-ddraw); stage 2: forwards every SGL export to the renamed C++ renderer ddraw_ref.dll."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+pcore.workspace = true
+
+[lib]
+name = "ddraw_dll"
+crate-type = ["cdylib"]
