@@ -22,6 +22,9 @@
 //! - [`window_binding`]: the executable's `USER32` window placement / capture / cursor imports redirected for the game
 //!   window (import slot lookup host-testable; `window_binding::hook` Windows x86).
 //! - [`mouse`]: client mouse messages -> logical coordinates (`WH_GETMESSAGE` hook on Windows; mapping host-testable).
+//! - [`sgl`]: the core state rules (texture header, clipper regions, draw clips, lines, fonts, fills, blend choice;
+//!   host-testable); `sgl::api` = textures, clipping, fonts, drawing, screen, resolution change and the `sgl_*` entry
+//!   points, `sgl::city` = City Map bottom band patch and GPU water effect (Windows x86).
 //!
 //! The Rust core is written as a whole (shared state: device, textures, clipping, drawing, presentation) and switched
 //! on as one unit; parts without state come first, with host tests.
@@ -41,6 +44,7 @@ pub mod presentation;
 pub mod renderer;
 pub mod resolution;
 pub mod screen;
+pub mod sgl;
 pub mod window_binding;
 
 #[cfg(all(windows, target_arch = "x86"))]

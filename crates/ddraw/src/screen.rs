@@ -196,7 +196,7 @@ impl ScreenTransform {
 }
 
 /// First pixel whose centre lies at or beyond a mapped edge.
-fn pixel_edge(coordinate: f64) -> f64 {
+pub fn pixel_edge(coordinate: f64) -> f64 {
     (coordinate - 0.5).ceil()
 }
 
