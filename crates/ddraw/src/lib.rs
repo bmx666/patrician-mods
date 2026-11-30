@@ -9,6 +9,9 @@
 //! - [`image`]: decoded image layout + normalisation (host-testable); `image::aim` = `AIM.dll` decode (Windows x86).
 //! - [`archive`]: resource read over the `arc_*` calls (host-testable); `archive::library` (Windows x86).
 //! - [`error`]: `HRESULT` failures.
+//! - [`game`]: executable identification, PE header / section reads, frame limiter bytes (`game::executable` Windows).
+//! - [`legacy`]: old SGL render state values (z buffer, z write, fog, culling, polygon mode).
+//! - [`resolution`]: layout sizes / labels, fast-forward map checks, sidebar / top bar stretch (host-testable).
 //! - [`mouse`]: client mouse messages -> logical coordinates (`WH_GETMESSAGE` hook on Windows; mapping host-testable).
 //!
 //! The Rust core is written as a whole (shared state: device, textures, clipping, drawing, presentation) and switched
@@ -18,8 +21,11 @@ pub mod archive;
 pub mod color_key;
 pub mod config;
 pub mod error;
+pub mod game;
 pub mod image;
+pub mod legacy;
 pub mod mouse;
+pub mod resolution;
 pub mod screen;
 
 #[cfg(all(windows, target_arch = "x86"))]
