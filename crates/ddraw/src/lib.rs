@@ -18,6 +18,8 @@
 //! - [`game`]: executable identification, PE header / section reads, frame limiter bytes (`game::executable` Windows).
 //! - [`legacy`]: old SGL render state values (z buffer, z write, fog, culling, polygon mode).
 //! - [`resolution`]: layout sizes / labels, fast-forward map checks, sidebar / top bar stretch (host-testable).
+//! - [`window_binding`]: the executable's `USER32` window placement / capture / cursor imports redirected for the game
+//!   window (import slot lookup host-testable; `window_binding::hook` Windows x86).
 //! - [`mouse`]: client mouse messages -> logical coordinates (`WH_GETMESSAGE` hook on Windows; mapping host-testable).
 //!
 //! The Rust core is written as a whole (shared state: device, textures, clipping, drawing, presentation) and switched
@@ -38,6 +40,7 @@ pub mod presentation;
 pub mod renderer;
 pub mod resolution;
 pub mod screen;
+pub mod window_binding;
 
 #[cfg(all(windows, target_arch = "x86"))]
 #[allow(non_snake_case)]
