@@ -81,6 +81,23 @@ unsafe extern "C" fn amb_c(ctx: *mut Ctx, _: u32) {
     c.resume = if tutorial != 0 && !OWN.load(Ordering::Relaxed) { a.c_skip } else { a.c + 10 };
 }
 
+/// Tutorial church crash (P2): the animated panel (update 58DE20, flag `[+1D5F]` 0) streams the next frame of set 6
+/// (`461B00`) into the shared animation object `[66CEBC]` unless its current set `[+38h]` is 7 (then `462100`:
+/// allocate the frame array, set 6, first frame). Closing the panel (591930 -> 461AB0) frees the array and sets
+/// `[+38h]` FF; opening it again (58D610, e.g. leave and re-enter the tutorial, click the church) -> `461B00` writes
+/// frame 0 through the null array (crash at 461E8D). Set FF takes the `462100` path too.
+pub fn panel_frames(p: &mut Plan, _: Base) -> Result<(), String> {
+    // 58DF5A: xor eax,eax; mov al,[ecx+38h]; cmp eax,esi; jne 58DF6C (falls through to 58DF63: 462100 call)
+    p.mid(0x58df5a, 9, &hex("33c08a41383bc67509"), &[], &[], panel_a, 0)
+}
+
+unsafe extern "C" fn panel_a(ctx: *mut Ctx, _: u32) {
+    let c = &mut *ctx;
+    let set = rd8(c.ecx + 0x38);
+    c.eax = set as u32;
+    c.resume = if set == c.esi as u8 || set == 0xff { 0x58df63 } else { 0x58df6c };
+}
+
 /// Shipyard row "knots": the byte table (P2 6/7/4/5, P3 6/6/5/5 for snaikka / crayer / cog / holk) differs from the
 /// real base speed (sailing table = knots * 115.5: 5.5 / 6 / 4.5 / 5). Table := knots * 2 (11 / 12 / 9 / 10); its only
 /// reader (sprintf "%i") goes through [`knots_sprintf`]: v / 2, odd -> "%i.5". The default 0Ah is doubled too.
