@@ -98,6 +98,22 @@ unsafe extern "C" fn panel_a(ctx: *mut Ctx, _: u32) {
     c.resume = if set == c.esi as u8 || set == 0xff { 0x58df63 } else { 0x58df6c };
 }
 
+/// Stray priest frame (P2): the panel mode `[+1D30h]` (0 = start view; 1..3 tabs; 4 / 5 set by the action handlers
+/// 58F9EE / 5900F6) survives a close that does not run 58DCD0 (which sets -1). Opening again (58D610) keeps it, and
+/// the panel tab restore (572D2F) calls `58E6C0` only for tab 0, so a mode > 0 shows the priest frame and its animation
+/// over the bare building view. Fix: the end of 58D610 sets the start view with the game's own `58E6C0(0)` (as
+/// 572E10 does after an action): mode 0, tab controls and the priest frame hidden.
+pub fn panel_view(p: &mut Plan, _: Base) -> Result<(), String> {
+    // 58DCB1: mov byte [esi+1D5Fh],0 (replayed after the handler)
+    const SITE: &[u8] = &[0xc6, 0x86, 0x5f, 0x1d, 0x00, 0x00, 0x00];
+    p.mid(0x58dcb1, 7, SITE, &[Ins::Bytes(SITE)], &[], panel_view_a, 0)
+}
+
+unsafe extern "C" fn panel_view_a(ctx: *mut Ctx, _: u32) {
+    let set_mode: extern "thiscall" fn(u32, u32) = core::mem::transmute(0x58e6c0usize);
+    set_mode((*ctx).esi, 0);
+}
+
 /// Shipyard row "knots": the byte table (P2 6/7/4/5, P3 6/6/5/5 for snaikka / crayer / cog / holk) differs from the
 /// real base speed (sailing table = knots * 115.5: 5.5 / 6 / 4.5 / 5). Table := knots * 2 (11 / 12 / 9 / 10); its only
 /// reader (sprintf "%i") goes through [`knots_sprintf`]: v / 2, odd -> "%i.5". The default 0Ah is doubled too.

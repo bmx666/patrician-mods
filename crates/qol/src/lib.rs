@@ -39,6 +39,7 @@ const FEATURES: &[Feature] = &[
     Feature { key: "single_game_title", setting: false, what: "single game screen title", games: BOTH, install: fixes::single_game_title },
     Feature { key: "shipyard_knots", setting: true, what: "shipyard shows the real base speed in knots", games: BOTH, install: fixes::shipyard_knots },
     Feature { key: "panel_frames", setting: false, what: "no crash at the church after re-entering the tutorial", games: &[Base::P2], install: fixes::panel_frames },
+    Feature { key: "panel_view", setting: false, what: "church opens without the stray priest frame", games: &[Base::P2], install: fixes::panel_view },
     Feature { key: "campaign_speed", setting: false, what: "campaign starts with the game speed of the settings", games: &[Base::P2], install: fixes::campaign_speed },
     Feature { key: "ship_speed", setting: true, what: "ship panel speed in tenths of a knot", games: BOTH, install: fixes::ship_speed },
     Feature { key: "building_backdrop_opacity", setting: false, what: "backdrop behind building window texts at the opacity of settings.ini", games: BOTH, install: ui::building_backdrop },
