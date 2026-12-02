@@ -60,7 +60,7 @@ The graphics renderer `optional\ddraw_Dll.dll` is not installed by default. It i
 - **Your language.** Pick a flag at the top left of the main menu. Available: Danish, English, Estonian, Finnish, German, Latvian, Lithuanian, Norwegian, Russian and Swedish.
 - **Better controls.** Scroll with W A S D. Change the game speed with `+` / `-` or with the buttons under the top bar.
 - **More information.** The shipyard shows each ship's real speed in knots. The ship panel shows the current speed.
-- **Fixes of original bugs.** Music no longer keeps playing for minutes after a track change. Building sounds no longer get stuck in the tutorial. Patrician II no longer loses the gulls and potters. In Patrician III, long menu items in a translated main menu now light up and react to the mouse over their whole width. Several smaller fixes are included.
+- **Fixes of original bugs.** Music no longer keeps playing for minutes after a track change. Building sounds no longer get stuck in the tutorial. In Patrician II, the church no longer crashes the game when you open it again in the tutorial, and no stray priest frame shows over the church view. Patrician II no longer loses the gulls and potters. In Patrician III, long menu items in a translated main menu now light up and react to the mouse over their whole width. Several smaller fixes are included.
 - **Smooth play on ARM computers.** Less stutter on Macs with M-series chips and on Windows on ARM. Together with the renderer and the optimized libraries from `optional\`, the game runs smoothly there.
 
 ## Settings

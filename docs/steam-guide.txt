@@ -51,7 +51,7 @@ Other versions are detected and left alone, so nothing breaks.
 [*][b]Better controls.[/b] Scroll the map with [b]W A S D[/b]. Change the game speed with [b]+[/b] / [b]-[/b] or with the buttons under the top bar.
 [*][b]More information.[/b] The shipyard shows each ship's real speed in knots. The ship panel shows the current speed.
 [*][b]Readable building windows.[/b] You can make the background behind the texts less transparent (see "Settings").
-[*][b]Bug fixes.[/b] Music no longer keeps playing for minutes after a track change. Building sounds no longer get stuck in the tutorial. Patrician II no longer loses the gulls and potters. Long menu items in a translated Patrician III main menu now react to the mouse.
+[*][b]Bug fixes.[/b] Music no longer keeps playing for minutes after a track change. Building sounds no longer get stuck in the tutorial. In Patrician II the church no longer crashes in the tutorial, and no stray priest frame shows over it. Patrician II no longer loses the gulls and potters. Long menu items in a translated Patrician III main menu now react to the mouse.
 [*][b]Smooth play on ARM computers.[/b] No more freeze on every music change, less stutter, and smooth play together with the renderer and the optimized libraries.
 [*][b]Works with the P3Modding modloader.[/b] Both can be installed together.
 [/list]
