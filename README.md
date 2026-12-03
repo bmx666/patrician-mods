@@ -4,7 +4,7 @@ Quality-of-life mods, widescreen and translations for **Patrician II** (GOG) and
 
 > **Early test version.** If something goes wrong, please [open an issue](https://github.com/bmx666/patrician-mods/issues) and attach `mods\loader.log` from the game folder.
 
-[Install](#install) · [What you get](#what-you-get) · [Settings](#settings) · [Update or uninstall](#update-or-uninstall) · [Help](#help)
+[Install](#install) · [What you get](#what-you-get) · [Fixed known bugs](#fixed-known-bugs) · [Settings](#settings) · [Update or uninstall](#update-or-uninstall) · [Help](#help)
 
 ## Install
 
@@ -60,8 +60,47 @@ The graphics renderer `optional\ddraw_Dll.dll` is not installed by default. It i
 - **Your language.** Pick a flag at the top left of the main menu. Available: Danish, English, Estonian, Finnish, German, Latvian, Lithuanian, Norwegian, Russian and Swedish.
 - **Better controls.** Scroll with W A S D. Change the game speed with `+` / `-` or with the buttons under the top bar.
 - **More information.** The shipyard shows each ship's real speed in knots. The ship panel shows the current speed.
-- **Fixes of original bugs.** Music no longer keeps playing for minutes after a track change. Building sounds no longer get stuck in the tutorial. In Patrician II, the church no longer crashes the game when you open it again in the tutorial, and no stray priest frame shows over the church view. Patrician II no longer loses the gulls and potters. In Patrician III, long menu items in a translated main menu now light up and react to the mouse over their whole width. Several smaller fixes are included.
+- **Fixes of original bugs.** About 50 crashes, freezes and wrong values of the original games are fixed, see [Fixed known bugs](#fixed-known-bugs).
 - **Smooth play on ARM computers.** Less stutter on Macs with M-series chips and on Windows on ARM. Together with the renderer and the optimized libraries from `optional\`, the game runs smoothly there.
+
+## Fixed known bugs
+
+Always on, nothing to set. Most of these bugs only show up in rare situations, so in normal play you will not notice the fixes. When such a situation comes up, the game no longer crashes, freezes or shows wrong values.
+
+### Patrician II only
+
+- The church no longer crashes the game when you open it again in the tutorial, and no stray priest frame shows over the church view.
+- A campaign starts with the game speed from the settings.
+- The game no longer loses the gulls and potters.
+- No crash in the yearly building events of the computer merchants when a town has no offices.
+- Guild elections with many high-ranked voters no longer start with garbage vote counts.
+- A scripted event with an unknown command is skipped instead of freezing the game.
+- Scripted events no longer read past the end of a fleet or name a ship with an invalid number.
+
+### Patrician III only
+
+- Long menu items in a translated main menu light up and react to the mouse over their whole width.
+
+### Patrician II and Patrician III
+
+- Music no longer keeps playing for minutes after a track change.
+- Building sounds no longer get stuck in the tutorial.
+- The new single game screen shows its own title instead of "Game settings".
+- No game freeze in the events where a merchant buys or looks for an object.
+- No crash when a council election starts and no candidate has any weight.
+- The letter about bulk goods handed over by a partner comes when any good is above the limit, not only the last one.
+- The "ship near the merchant's town" event sends its letters and the 4000 gold reward to the merchant who owns the ship.
+- The result message of the richest merchant contest points at the winner's town.
+- A home town contest no longer crashes the game when no matching event is queued.
+- Contest and quarterly payment events no longer take deadlines or due dates from leftover memory.
+- Event letters no longer read a merchant name from outside the merchant list.
+- Scripted events no longer crash on a division by zero, an event slot past the end of the queue or a negative ship or merchant number. A negative star rating in a letter no longer corrupts memory.
+- Deleting a stop from a trade route keeps the right town for the next stop.
+- No crash when the game runs out of memory while it shows queued letters.
+- The credits screen and the mouse limits at the bottom of the screen use correct values.
+- Sea map: planning a way around another ship no longer writes past its buffer, which could cause random crashes later.
+- Sea map: markers, icons, ship pictures, tooltips and redraw areas no longer start from leftover memory. A ship with a maximum hull of 0 no longer crashes the group check. Ordering ships with no ship listed no longer leaks memory. Unknown group messages no longer show a garbage message box.
+- Multiplayer, with the optional `SchnellTransfer.dll` of your game: a message is no longer cut on a full connection, and a game whose description changed is still found by a search.
 
 ## Settings
 

@@ -51,9 +51,50 @@ Other versions are detected and left alone, so nothing breaks.
 [*][b]Better controls.[/b] Scroll the map with [b]W A S D[/b]. Change the game speed with [b]+[/b] / [b]-[/b] or with the buttons under the top bar.
 [*][b]More information.[/b] The shipyard shows each ship's real speed in knots. The ship panel shows the current speed.
 [*][b]Readable building windows.[/b] You can make the background behind the texts less transparent (see "Settings").
-[*][b]Bug fixes.[/b] Music no longer keeps playing for minutes after a track change. Building sounds no longer get stuck in the tutorial. In Patrician II the church no longer crashes in the tutorial, and no stray priest frame shows over it. Patrician II no longer loses the gulls and potters. Long menu items in a translated Patrician III main menu now react to the mouse.
+[*][b]Bug fixes.[/b] About 50 crashes, freezes and wrong values of the original games are fixed (see "Fixed known bugs").
 [*][b]Smooth play on ARM computers.[/b] No more freeze on every music change, less stutter, and smooth play together with the renderer and the optimized libraries.
 [*][b]Works with the P3Modding modloader.[/b] Both can be installed together.
+[/list]
+
+=== SECTION: Fixed known bugs ===
+Always on, nothing to set. Most of these bugs only show up in rare situations, so in normal play you will not notice the fixes. When such a situation comes up, the game no longer crashes, freezes or shows wrong values.
+
+[b]Patrician II only[/b]
+[list]
+[*]The church no longer crashes the game when you open it again in the tutorial, and no stray priest frame shows over the church view.
+[*]A campaign starts with the game speed from the settings.
+[*]The game no longer loses the gulls and potters.
+[*]No crash in the yearly building events of the computer merchants when a town has no offices.
+[*]Guild elections with many high-ranked voters no longer start with garbage vote counts.
+[*]A scripted event with an unknown command is skipped instead of freezing the game.
+[*]Scripted events no longer read past the end of a fleet or name a ship with an invalid number.
+[/list]
+
+[b]Patrician III only[/b]
+[list]
+[*]Long menu items in a translated main menu light up and react to the mouse over their whole width.
+[/list]
+
+[b]Patrician II and Patrician III[/b]
+[list]
+[*]Music no longer keeps playing for minutes after a track change.
+[*]Building sounds no longer get stuck in the tutorial.
+[*]The new single game screen shows its own title instead of "Game settings".
+[*]No game freeze in the events where a merchant buys or looks for an object.
+[*]No crash when a council election starts and no candidate has any weight.
+[*]The letter about bulk goods handed over by a partner comes when any good is above the limit, not only the last one.
+[*]The "ship near the merchant's town" event sends its letters and the 4000 gold reward to the merchant who owns the ship.
+[*]The result message of the richest merchant contest points at the winner's town.
+[*]A home town contest no longer crashes the game when no matching event is queued.
+[*]Contest and quarterly payment events no longer take deadlines or due dates from leftover memory.
+[*]Event letters no longer read a merchant name from outside the merchant list.
+[*]Scripted events no longer crash on a division by zero, an event slot past the end of the queue or a negative ship or merchant number. A negative star rating in a letter no longer corrupts memory.
+[*]Deleting a stop from a trade route keeps the right town for the next stop.
+[*]No crash when the game runs out of memory while it shows queued letters.
+[*]The credits screen and the mouse limits at the bottom of the screen use correct values.
+[*]Sea map: planning a way around another ship no longer writes past its buffer, which could cause random crashes later.
+[*]Sea map: markers, icons, ship pictures, tooltips and redraw areas no longer start from leftover memory. A ship with a maximum hull of 0 no longer crashes the group check. Ordering ships with no ship listed no longer leaks memory. Unknown group messages no longer show a garbage message box.
+[*]Multiplayer, with the optional [i]SchnellTransfer.dll[/i] of your game: a message is no longer cut on a full connection, and a game whose description changed is still found by a search.
 [/list]
 
 === SECTION: Which libraries do I need? ===
