@@ -20,6 +20,8 @@ use std::sync::{Mutex, MutexGuard};
 
 static STATE: Mutex<State> = Mutex::new(State::new());
 static OUTPUT: Mutex<Option<Output>> = Mutex::new(None);
+/// Open streams: (HSTREAM block address, its sample). A handle not listed (closed, foreign) is never read or freed.
+static STREAMS: Mutex<Vec<(usize, u32)>> = Mutex::new(Vec::new());
 static TEXTS: Mutex<Texts> = Mutex::new(Texts { error: [0; 256], redist: [0; 260], previous: [0; 260] });
 
 /// Strings handed to the game (stay valid until the next call that changes them).
@@ -67,12 +69,10 @@ struct StreamBlock {
 
 const MAGIC: u32 = 0x4D53_5354;
 
-/// The sample of a stream handle; 0 = not one of ours.
-unsafe fn stream_of(h: *mut StreamBlock) -> u32 {
-    match h.as_ref() {
-        Some(b) if b.magic == MAGIC => b.sample,
-        _ => 0,
-    }
+/// The sample of a stream handle; 0 = not one of ours or closed (from `STREAMS`, the block is not read: a closed
+/// one is freed).
+fn stream_of(h: *mut StreamBlock) -> u32 {
+    lock(&STREAMS).iter().find(|e| e.0 == h as usize).map_or(0, |e| e.1)
 }
 
 // ---- system ----
@@ -401,14 +401,19 @@ unsafe extern "system" fn open_stream(dig: u32, name: *const u8, _size: i32) -> 
     if sample == 0 {
         return core::ptr::null_mut();
     }
-    Box::into_raw(Box::new(StreamBlock { reserved: [0; 3], sample, magic: MAGIC }))
+    let h = Box::into_raw(Box::new(StreamBlock { reserved: [0; 3], sample, magic: MAGIC }));
+    lock(&STREAMS).push((h as usize, sample));
+    h
 }
 
+/// Repeated or concurrent close of one handle (P2: two fade threads 0x43c370 on one stream, each ends with
+/// `pause_stream` / `close_stream` of the stream it read): only the call that removes it from `STREAMS` frees it.
 unsafe extern "system" fn close_stream(h: *mut StreamBlock) {
-    let sample = stream_of(h);
-    if sample == 0 {
-        return;
-    }
+    let sample = {
+        let mut v = lock(&STREAMS);
+        let Some(k) = v.iter().position(|e| e.0 == h as usize) else { return };
+        v.swap_remove(k).1
+    };
     let voice = state().close_stream(sample);
     drop(voice);
     (*h).magic = 0;
