@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/core", "crates/winmm", "crates/launcher", "crates/qol", "crates/localization", "crates/nosmc", "crates/aim", "crates/archiver", "crates/vto", "crates/schnell", "crates/schnell-p2", "crates/schnell-p3", "crates/mss32", "crates/ddraw", "crates/aimcodec", "crates/asi", "crates/asi-mp3", "crates/asi-aac", "crates/cpr", "crates/cprtool"]
 
 [workspace.package]
-version = "0.5.2"
+version = "0.5.3"
 edition = "2021"
 license = "MIT"
 rust-version = "1.88"
