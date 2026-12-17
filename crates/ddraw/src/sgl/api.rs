@@ -1265,9 +1265,10 @@ pub extern "C" fn sgl_SetScreenDimensions(_: i32, _: i32, width: i32, height: i3
     sgl_SetConstantZVal(near_plane);
 }
 
-/// The zoom factor is not used by the 2D renderer.
-pub extern "C" fn sgl_SetZoomFactor(x: i32, y: i32) -> i32 {
-    if x <= 0 || y <= 0 {
+/// The zoom factor is not used by the 2D renderer. The game passes three floats (600.0, 600.0, 1.0 or 400.0, 400.0,
+/// 1.0).
+pub extern "C" fn sgl_SetZoomFactor(x: f32, y: f32, z: f32) -> i32 {
+    if !(x.is_finite() && y.is_finite() && z.is_finite()) || x <= 0.0 || y <= 0.0 || z <= 0.0 {
         unimplemented("sgl_SetZoomFactor parameters");
     }
     1
