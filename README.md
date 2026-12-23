@@ -60,7 +60,7 @@ The graphics renderer `optional\ddraw_Dll.dll` is not installed by default. It i
 - **Your language.** Pick a flag at the top left of the main menu. Available: Danish, English, Estonian, Finnish, German, Latvian, Lithuanian, Norwegian, Russian and Swedish.
 - **Better controls.** Scroll with W A S D. Change the game speed with `+` / `-` or with the buttons under the top bar.
 - **More information.** The shipyard shows each ship's real speed in knots. The ship panel shows the current speed.
-- **Fixes of original bugs.** About 50 crashes, freezes and wrong values of the original games are fixed, see [Fixed known bugs](#fixed-known-bugs).
+- **Fixes of original bugs.** About 60 crashes, freezes and wrong values of the original games are fixed, see [Fixed known bugs](#fixed-known-bugs).
 - **Smooth play on ARM computers.** Less stutter on Macs with M-series chips and on Windows on ARM. Together with the renderer and the optimized libraries from `optional\`, the game runs smoothly there.
 
 ## Fixed known bugs
@@ -76,17 +76,21 @@ Always on, nothing to set. Most of these bugs only show up in rare situations, s
 - Guild elections with many high-ranked voters no longer start with garbage vote counts.
 - A scripted event with an unknown command is skipped instead of freezing the game.
 - Scripted events no longer read past the end of a fleet or name a ship with an invalid number.
+- When a convoy joins a pirate hideout and a captain moves to the lead ship, the game no longer writes to a random place in memory.
+- A damaged pirate group finds its own hideout again instead of waiting next to it.
+- The letter icon no longer blinks when there is no letter to read.
 
 ### Patrician III only
 
 - Long menu items in a translated main menu light up and react to the mouse over their whole width.
+- No crash when the sea map closes while a message of a ship group is still open on it.
 
 ### Patrician II and Patrician III
 
 - Music no longer keeps playing for minutes after a track change.
 - Building sounds no longer get stuck in the tutorial.
 - The new single game screen shows its own title instead of "Game settings".
-- No game freeze in the events where a merchant buys or looks for an object.
+- No game freeze when a captain retires or in the event where a merchant buys an object.
 - No crash when a council election starts and no candidate has any weight.
 - The letter about bulk goods handed over by a partner comes when any good is above the limit, not only the last one.
 - The "ship near the merchant's town" event sends its letters and the 4000 gold reward to the merchant who owns the ship.
@@ -97,6 +101,13 @@ Always on, nothing to set. Most of these bugs only show up in rare situations, s
 - Scripted events no longer crash on a division by zero, an event slot past the end of the queue or a negative ship or merchant number. A negative star rating in a letter no longer corrupts memory.
 - Deleting a stop from a trade route keeps the right town for the next stop.
 - No crash when the game runs out of memory while it shows queued letters.
+- When several messages wait in a row, each one shows its own text. Before, the texts could turn into garbage or crash the game.
+- After a sea battle your convoy no longer sails almost twice as fast as it should until the next stop on its way.
+- Several players on one computer (hot seat): letters that wait for their player are all shown, and they are no longer deleted too early or kept forever.
+- A file that is listed in `files.lst` but missing is skipped instead of freezing the game while it loads.
+- A damaged game archive (`.cpr`), or a missing first one, is now named in a message.
+- Loading a game no longer leaks the memory of the ship groups on the sea map.
+- Scrolling the town and the sea map no longer redraws the whole view for no reason (only with the renderer `optional\ddraw_Dll.dll`).
 - The credits screen and the mouse limits at the bottom of the screen use correct values.
 - Sea map: planning a way around another ship no longer writes past its buffer, which could cause random crashes later.
 - Sea map: markers, icons, ship pictures, tooltips and redraw areas no longer start from leftover memory. A ship with a maximum hull of 0 no longer crashes the group check. Ordering ships with no ship listed no longer leaks memory. Unknown group messages no longer show a garbage message box.
@@ -133,6 +144,18 @@ Menus keep their original size. Choose the third resolution in the game options,
 **Did the mods load?**
 
 Open `mods\loader.log`. It is written at every start and lists the game, the loaded mods and every feature as `on` or `skipped`. No file under Wine, CrossOver or Proton: set the `winmm` override or use `patrician-launcher.exe` (see [Install](#install)).
+
+**"Game archive ... cannot be read" or "Error loading font" at the start in a Windows virtual machine (UTM).**
+
+The game folder is probably in a shared folder connected over WebDAV. Windows does not open files larger than 50 MB there, and the game archive `p2arch0_eng.cpr` is about 127 MB. Copy the game folder to drive `C:`, or raise the limit to 4 GB: run these commands in Command Prompt as administrator, then start the game again.
+
+```bat
+reg add HKLM\SYSTEM\CurrentControlSet\Services\WebClient\Parameters /v FileSizeLimitInBytes /t REG_DWORD /d 4294967295 /f
+net stop webclient
+net start webclient
+```
+
+If Windows also refuses to copy the archive, raise the limit first.
 
 **Something looks wrong or the game crashed.**
 
