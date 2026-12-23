@@ -1159,3 +1159,34 @@ pub fn captain_link(p: &mut Plan, _: Base) -> Result<(), String> {
 pub fn hideout_search(p: &mut Plan, _: Base) -> Result<(), String> {
     p.patch(0x4e38af, &hex("8b542428 85d2 0f840a010000 3bc3 737b"), &hex("33c0 39442428 0f840a010000 3bc3 737b"))
 }
+
+/// Queue of waiting messages (count +3D8h, `CString` arrays +3D0h / +3D4h; pop P2 460780, P3 469700; push P2 460B70,
+/// P3 469AF0): the arrays are moved to new ones with `memcpy`, without counting the new references, then the old
+/// arrays are destroyed: with two or more waiting messages their texts were freed while in use. The `memcpy` calls of
+/// the two text arrays go to [`message_move`]: the moved elements of the old array become empty strings, so its
+/// destruction frees nothing (pop: element 0 is not moved and is still released).
+pub fn message_queue(p: &mut Plan, base: Base) -> Result<(), String> {
+    let (sites, memcpy, empty, ctor) = match base {
+        Base::P2 => ([0x4609b3, 0x4609d1, 0x4611ab, 0x4611c2], 0x5e1200, 0x667cac, 0x40f810),
+        Base::P3 => ([0x469933, 0x469951, 0x46a445, 0x46a45c], 0x63a790, 0x6c7ccc, 0x4103c0),
+    };
+    // element constructor: mov eax,ecx; mov ecx,[empty]; mov [eax],ecx; ret
+    p.check(ctor, &cat(&[&hex("8bc18b0d"), &le(empty), &hex("8908c3")]))?;
+    for site in sites {
+        p.patch(site, &call_bytes(site, memcpy), &call_bytes(site, message_move as *const () as usize as u32))?;
+    }
+    MESSAGE_EMPTY.store(empty, Ordering::Relaxed);
+    Ok(())
+}
+
+static MESSAGE_EMPTY: AtomicU32 = AtomicU32::new(0);
+
+/// `memcpy(dst, src, len)` of `CString` elements (cdecl); the source elements become empty strings.
+unsafe extern "C" fn message_move(dst: u32, src: u32, len: u32) -> u32 {
+    let empty = rd32(MESSAGE_EMPTY.load(Ordering::Relaxed));
+    for off in (0..len).step_by(4) {
+        wr32(dst + off, rd32(src + off));
+        wr32(src + off, empty);
+    }
+    dst
+}
