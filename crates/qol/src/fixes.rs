@@ -1190,3 +1190,20 @@ unsafe extern "C" fn message_move(dst: u32, src: u32, len: u32) -> u32 {
     }
     dst
 }
+
+/// Files named in a `files.lst` (P2 556830, P3 589360; sprites and objects): when a file could not be opened, the list
+/// pointer [esp+18h] stayed, so the same name was tried for ever. The `je` after both opens now goes to the code that
+/// steps to the next name (P2 556ACE / 556E16, P3 589663 / 589AD4: `strlen`, +1, stored, end reloaded).
+pub fn files_lst_skip(p: &mut Plan, base: Base) -> Result<(), String> {
+    // site of `test eax,eax; je rel32` and of `test eax,eax; je rel8`
+    let (long, short, load) = match base {
+        Base::P2 => (0x556a4a, 0x556dc1, ("8b54241852", "8b4c241851", 0x51)),
+        Base::P3 => (0x5895df, 0x589a8e, ("8b54241852", "8b54241852", 0x42)),
+    };
+    let (next_long, next_short, rel) = load;
+    // new targets: mov reg,[esp+18h]; push reg
+    p.check(long + 8 + 0x7c, &hex(next_long))?;
+    p.check(short + 4 + rel as u32, &hex(next_short))?;
+    p.patch(long, &hex("85c00f849b000000"), &hex("85c00f847c000000"))?;
+    p.patch(short, &[0x85, 0xc0, 0x74, rel + 0x1b], &[0x85, 0xc0, 0x74, rel])
+}
