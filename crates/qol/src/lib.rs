@@ -93,6 +93,7 @@ const FEATURES: &[Feature] = &[
     Feature { key: "letters_waiting", setting: false, what: "all waiting letters (hot seat) are shown", games: BOTH, install: fixes::letters_waiting },
     Feature { key: "letter_icon", setting: false, what: "letter icon blinks only for letters with a text", games: &[Base::P2], install: fixes::letter_icon },
     Feature { key: "map_groups", setting: false, what: "sea map group lists freed, no crash on closing the map", games: BOTH, install: fixes::map_groups },
+    Feature { key: "archive_error", setting: false, what: "message for a missing or damaged game archive", games: BOTH, install: fixes::archive_error },
     Feature { key: "building_backdrop_opacity", setting: false, what: "backdrop behind building window texts at the opacity of settings.ini", games: BOTH, install: ui::building_backdrop },
     Feature { key: "trade_route_dialog", setting: false, what: "wider trade route file dialog, large buttons", games: &[Base::P3], install: ui::trade_route_dialog },
     Feature { key: "wasd", setting: true, what: "WASD scrolls the town / sea map", games: BOTH, install: keys::wasd },

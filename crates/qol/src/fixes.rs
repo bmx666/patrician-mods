@@ -1323,3 +1323,32 @@ unsafe extern "C" fn map_groups_h(ctx: *mut Ctx, _: u32) {
     }
     wr32(map + count, 0);
 }
+
+/// Game archives (P2 4A8AA0, P3 4BC880): opened by number until one cannot be opened, the reason was ignored; without
+/// the first the start ended with a font error. Hook after the loop (P2 4A8AF1, P3 4BC8D1; esi = archives opened + 1,
+/// [esp+0Ch] = name of the one that failed): a message box when that file exists (damaged) or when it is the first
+/// (missing). The game then goes on as before; it is not yet full screen here.
+pub fn archive_error(p: &mut Plan, base: Base) -> Result<(), String> {
+    const P2: &[u8] = &[0xa1, 0x04, 0x68, 0x67, 0x00]; // mov eax,[676804]
+    const P3: &[u8] = &[0xa1, 0x8c, 0xcb, 0x6d, 0x00]; // mov eax,[6DCB8C]
+    let (site, code) = match base {
+        Base::P2 => (0x4a8af1, P2),
+        Base::P3 => (0x4bc8d1, P3),
+    };
+    p.mid(site, 5, code, &[Ins::Bytes(code)], &[], archive_error_h, 0)
+}
+
+unsafe extern "C" fn archive_error_h(ctx: *mut Ctx, _: u32) {
+    use pcore::ffi::{GetFileAttributesA, MessageBoxW};
+    const TOPMOST_WARNING: u32 = 0x5_0030; // the window of the game may be topmost
+    let c = &*ctx;
+    let name = c.stack(0x0c) as *const u8;
+    let exists = GetFileAttributesA(name) != u32::MAX;
+    if !exists && c.esi != 1 {
+        return;
+    }
+    let name = std::ffi::CStr::from_ptr(name as *const _).to_string_lossy();
+    let text = format!("Game archive {name} {}.", if exists { "cannot be read" } else { "not found" });
+    let (text, caption) = (pcore::wide(text.as_ref()), pcore::wide("Patrician".as_ref()));
+    MessageBoxW(core::ptr::null_mut(), text.as_ptr(), caption.as_ptr(), TOPMOST_WARNING);
+}
