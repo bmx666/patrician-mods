@@ -1224,3 +1224,37 @@ pub fn letter_month(p: &mut Plan, base: Base) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Letters that wait for their player (hot seat; P2 4C38F0, P3 4D7D50): the display ended at the first letter without
+/// the waiting bit (+01h, 40h), so waiting letters behind it were not shown and kept the bit. Hook over `test byte
+/// [edi+1],40h; je` (P2 4C39C1, P3 4D7E21; edi = letter): go on to the next waiting letter; none: the original exit.
+pub fn letters_waiting(p: &mut Plan, base: Base) -> Result<(), String> {
+    let (site, code, k) = match base {
+        Base::P2 => (0x4c39c1, "f64701400f8467010000", (0x6773a8, 0x6773ae, 0x4c3b32)),
+        Base::P3 => (0x4d7e21, "f64701400f845c010000", (0x6dd730, 0x6dd736, 0x4d7f87)),
+    };
+    p.mid(site, 10, &hex(code), &[], &[], letters_waiting_h, 0)?;
+    LETTERS.set(k);
+    Ok(())
+}
+
+/// (address of the letter array pointer, address of its capacity (u16), exit)
+static LETTERS: Cell<(u32, u32, u32)> = Cell::new();
+
+unsafe extern "C" fn letters_waiting_h(ctx: *mut Ctx, _: u32) {
+    use pcore::mem::rd16;
+    let (c, &(array, cap, exit)) = (&mut *ctx, LETTERS.get());
+    let count = rd16(cap) as u32;
+    // at most `count` steps: a damaged (closed) list cannot hang the game; each letter shown loses the bit
+    for _ in 0..=count {
+        if rd8(c.edi + 1) & 0x40 != 0 {
+            return;
+        }
+        let next = rd16(c.edi + 6) as u32;
+        if next >= count {
+            break;
+        }
+        c.edi = rd32(array) + next * 16;
+    }
+    c.resume = exit;
+}
