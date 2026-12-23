@@ -1279,3 +1279,47 @@ unsafe extern "C" fn letter_icon_h(ctx: *mut Ctx, data: u32) {
         c.resume = data >> 4;
     }
 }
+
+/// Group messages of the sea map (table P2 +2890h, P3 +2880h; count P2 +3900h, P3 +292Ch; entries 14h with two lists,
+/// +0 and +8): the table was freed before the loop that frees the lists of its entries.
+///
+/// - P2 442890 (a game is loaded) also cleared the count before: the lists leaked. Hook 442A15.
+/// - P3 449560 (the map is closed) kept the count: with a group message left the loop read the entry through the null
+///   table (44983B, crash). Hook 449804.
+/// - P3 4498D0 (a game is loaded) only cleared the count (the table stays in use): the lists leaked. Hook 449982.
+///
+/// The hooks free the lists and set the count to 0 while the table is still there.
+pub fn map_groups(p: &mut Plan, base: Base) -> Result<(), String> {
+    const P2: &[u8] = &[0x8b, 0x86, 0x90, 0x28, 0x00, 0x00]; // mov eax,[esi+2890h]
+    const P3_CLOSE: &[u8] = &[0x8b, 0x86, 0x80, 0x28, 0x00, 0x00]; // mov eax,[esi+2880h]
+    const P3_RESET: &[u8] = &[0x89, 0x9e, 0x2c, 0x29, 0x00, 0x00]; // mov [esi+292Ch],ebx
+    let (sites, k): (&[(u32, &'static [u8])], _) = match base {
+        Base::P2 => (&[(0x442a15, P2)], (0x2890, 0x3900, 0x5fae39)),
+        Base::P3 => (&[(0x449804, P3_CLOSE), (0x449982, P3_RESET)], (0x2880, 0x292c, 0x64f7e2)),
+    };
+    for &(site, code) in sites {
+        p.mid(site, 6, code, &[Ins::Bytes(code)], &[], map_groups_h, 0)?;
+    }
+    MAP_GROUPS.set(k);
+    Ok(())
+}
+
+/// (offset of the table, offset of the count, `operator delete`)
+static MAP_GROUPS: Cell<(u32, u32, u32)> = Cell::new();
+
+unsafe extern "C" fn map_groups_h(ctx: *mut Ctx, _: u32) {
+    let (map, &(table, count, delete)) = ((*ctx).esi, MAP_GROUPS.get());
+    let delete: extern "C" fn(u32) = core::mem::transmute(delete as usize);
+    let tab = rd32(map + table);
+    if tab != 0 {
+        for i in 0..(rd32(map + count) as i32).max(0) as u32 {
+            for list in [tab + 0x14 * i, tab + 0x14 * i + 8] {
+                if rd32(list) != 0 {
+                    delete(rd32(list));
+                    wr32(list, 0);
+                }
+            }
+        }
+    }
+    wr32(map + count, 0);
+}
