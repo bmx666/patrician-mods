@@ -278,46 +278,101 @@ struct K27 {
     len: u32,
     /// Original "next record" test (`test ebx,ebx; jne loop`).
     next: u32,
-    /// Object size; edx factor of the original (`lea; shl; sub`: P2 c * 95 (* 4 in the address), P3 c * 180h).
+    /// Ship size, address of the ship count (u16).
     size: u32,
-    edx_mul: u32,
+    count: u32,
+    /// Person array pointer, person size, offset of the "retiring" flag.
+    persons: u32,
+    person_size: u32,
+    retiring: u32,
+    /// Original "return 0" exit.
+    ret0: u32,
 }
 
 static K27_SITE: Cell<K27> = Cell::new();
 
-/// EXTRA. Kind 27h (P2 4C8020, P3 4DDC00): the record search `cmp ecx,ebp; jne` jumps back onto the cmp (P2 4C80D3,
-/// P3 4DDCB2) when a record's chain object +42 is not the entry k: endless loop, game freeze (the exe port keeps it).
-/// The block reuses the counter esi for the object array, so it is replaced as a whole. Mid hook P2 4C80BE (23) /
-/// P3 4DDC9F (21): object c = eax word +42 == k (ebp): esi = array, ecx = word, edx as the original, resume at the
-/// fall-through (head +08 = c). Else esi (counter) is kept: next record via `test ebx,ebx; jne` (P2 4C80B8, P3
-/// 4DDC99); none matches -> return 0.
+/// EXTRA. Kind 27h, a captain retires (P2 4C8020, P3 4DDC00): when the ship of the event no longer has the captain k,
+/// the merchants' ships are searched, but `cmp ecx,ebp; jne` jumps back onto the cmp (P2 4C80D3, P3 4DDCB2) when the
+/// first ship of a record (+0Eh) has another captain: endless loop, game freeze. The block reuses the counter esi for
+/// the ship array, so it is replaced as a whole.
+///
+/// - A, mid hook P2 4C80BE (23) / P3 4DDC9F (21), eax = first ship of the record, ebp = k, [esp+10h] = ship array:
+///   walk the owner chain (ship +04h, as the creator of the event does: P2 4C7B44, P3 4DD19B) for the ship with +42h
+///   = k. Found: eax = that ship, resume at the fall-through (event +08 = eax; esi, ebx, ecx, edx are reloaded from
+///   there on). Else the next record (P2 4C80B8, P3 4DDC99; counter esi kept); none matches -> return 0.
+/// - B, mid hook P2 4C8050 (9) / P3 4DDC2D (6), after the range check of k: both creators set the flag "retiring" of
+///   the person (P2 +12h, P3 +0Eh), a new person clears it. Flag 0 = the captain is gone and his index was given to a
+///   new person: return 0, otherwise the new captain would be released.
 pub fn ev_kind27_loop(p: &mut Plan, base: Base) -> Result<(), String> {
-    let (k, bytes) = match base {
+    const COUNT_P2: &[u8] = &[0x33, 0xc9, 0x66, 0x8b, 0x0d, 0x6a, 0x7c, 0x67, 0x00]; // xor ecx,ecx; mov cx,[677C6A]
+    const COUNT_P3: &[u8] = &[0x8b, 0x0d, 0x94, 0xd8, 0x6d, 0x00]; // mov ecx,[6DD894]
+    let (k, bytes, flag_site, count) = match base {
         Base::P2 => (
-            K27 { site: 0x4c80be, len: 23, next: 0x4c80b8, size: 0x17c, edx_mul: 95 },
+            K27 {
+                site: 0x4c80be,
+                len: 23,
+                next: 0x4c80b8,
+                size: 0x17c,
+                count: 0x677c6a,
+                persons: 0x677b88,
+                person_size: 0x14,
+                retiring: 0x12,
+                ret0: 0x4c8253,
+            },
             hex("8b7424108d1440c1e2052bd033c9668b4c96423bcd75fc"),
+            0x4c8050,
+            COUNT_P2,
         ),
         Base::P3 => (
-            K27 { site: 0x4ddc9f, len: 21, next: 0x4ddc99, size: 0x180, edx_mul: 0x180 },
+            K27 {
+                site: 0x4ddc9f,
+                len: 21,
+                next: 0x4ddc99,
+                size: 0x180,
+                count: 0x6dd894,
+                persons: 0x6dd7a0,
+                person_size: 0x10,
+                retiring: 0x0e,
+                ret0: 0x4dde2d,
+            },
             hex("8b7424108d1440c1e20733c9668b4c32423bcd75fc"),
+            0x4ddc2d,
+            COUNT_P3,
         ),
     };
+    p.check(k.ret0, &hex("5f5e5d33c05b59c3"))?;
     p.mid(k.site, k.len as usize, &bytes, &[], &[], ev_kind27_a, 0)?;
+    p.mid(flag_site, count.len(), count, &[Ins::Bytes(count)], &[], ev_kind27_b, 0)?;
     K27_SITE.set(k);
     Ok(())
 }
 
 unsafe extern "C" fn ev_kind27_a(ctx: *mut Ctx, _: u32) {
     let (c, k) = (&mut *ctx, K27_SITE.get());
-    let base = *c.stack(0x10);
-    let w = pcore::mem::rd16(base.wrapping_add(c.eax.wrapping_mul(k.size)) + 0x42) as u32;
-    if w == c.ebp {
-        c.esi = base;
-        c.ecx = w;
-        c.edx = c.eax.wrapping_mul(k.edx_mul);
-        c.resume = k.site + k.len;
-    } else {
-        c.resume = k.next;
+    let ships = *c.stack(0x10);
+    let count = pcore::mem::rd16(k.count) as u32;
+    let mut i = c.eax;
+    c.resume = k.next;
+    // at most `count` steps: a damaged (closed) chain cannot hang the game
+    for _ in 0..count {
+        if i >= count {
+            return;
+        }
+        let ship = ships.wrapping_add(i.wrapping_mul(k.size));
+        if pcore::mem::rd16(ship + 0x42) as u32 == c.ebp {
+            c.eax = i;
+            c.resume = k.site + k.len;
+            return;
+        }
+        i = pcore::mem::rd16(ship + 0x04) as u32;
+    }
+}
+
+/// ebp = k, below the person count.
+unsafe extern "C" fn ev_kind27_b(ctx: *mut Ctx, _: u32) {
+    let (c, k) = (&mut *ctx, K27_SITE.get());
+    if rd8(rd32(k.persons) + c.ebp * k.person_size + k.retiring) == 0 {
+        c.resume = k.ret0;
     }
 }
 
