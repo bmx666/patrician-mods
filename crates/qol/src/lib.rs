@@ -84,6 +84,7 @@ const FEATURES: &[Feature] = &[
     Feature { key: "nav_icon_tips", setting: false, what: "sea map icon tooltip rect starts zeroed", games: BOTH, install: fixes::nav_icon_tips },
     Feature { key: "nav_groups_msg", setting: false, what: "no garbage message box for unknown group message kinds", games: BOTH, install: fixes::nav_groups_msg },
     Feature { key: "ship_speed", setting: true, what: "ship panel speed in tenths of a knot", games: BOTH, install: fixes::ship_speed },
+    Feature { key: "convoy_speed", setting: false, what: "convoy has its path speed after a battle", games: BOTH, install: fixes::convoy_speed },
     Feature { key: "building_backdrop_opacity", setting: false, what: "backdrop behind building window texts at the opacity of settings.ini", games: BOTH, install: ui::building_backdrop },
     Feature { key: "trade_route_dialog", setting: false, what: "wider trade route file dialog, large buttons", games: &[Base::P3], install: ui::trade_route_dialog },
     Feature { key: "wasd", setting: true, what: "WASD scrolls the town / sea map", games: BOTH, install: keys::wasd },

@@ -206,6 +206,77 @@ unsafe extern "C" fn ship_speed_hook(ctx: *mut Ctx, _: u32) {
 
 // ---- fixes ported from the exe port (crates/exe BUG: comments) ----
 
+/// Addresses of [`convoy_speed`].
+struct Convoy {
+    /// Address of the ship array pointer.
+    ships: u32,
+    /// Ship size, address of the ship count (u16).
+    size: u32,
+    count: u32,
+    /// Ship state (+134h) set by the branch of the other owners.
+    pirate: u16,
+    /// The group is in esi (P3), not ebx (P2).
+    esi: bool,
+}
+
+static CONVOY: Cell<Convoy> = Cell::new();
+
+/// Convoy of a merchant after a battle (P2 4E8990, P3 50BFD0): the group speed (+0Ch) was copied as it is to the ships
+/// (+30h; P2 4E8DA8, P3 50C50C), about 1.8 times the path speed until the next route point, and not 0 for a convoy
+/// without a path (+24h of the leader), which the map then takes for a sailing one. Now as the convoy code does (P2
+/// 4E048F, P3 502509): (raw << 6) / 115 + 4, or 0 without a path.
+///
+/// Mid hook P2 4E8DBC / P3 50C538 (7): after the ship loop and the choice of a new leader (P2 4DFA00 in the loop, P3
+/// 5017F0 at 50C52F). The other owners' branch comes here too (P2 4E8CB9, 4E8CC6; P3 50C3B9, 50C3C6): it does not
+/// touch the speed. It sets the ship state (+134h) to pirate (P2 4E8C69 10h, P3 50C364 12h), the merchants' branch to
+/// sea (P2 4E8D94 0Dh) or the group state (P3 50C4FA 0Fh / 16h), so the hook passes over the pirate ships. The owner
+/// is no safe test: the choice of a leader can change it (P2 4DFD98, P3 501B9A).
+pub fn convoy_speed(p: &mut Plan, base: Base) -> Result<(), String> {
+    const NEXT_P2: &[u8] = &[0x66, 0x8b, 0x8f, 0xda, 0x00, 0x00, 0x00]; // mov cx,[edi+0DAh]
+    const NEXT_P3: &[u8] = &[0x66, 0x8b, 0x95, 0xec, 0x00, 0x00, 0x00]; // mov dx,[ebp+0ECh]
+    let (site, next, copy, copy_bytes, c) = match base {
+        Base::P2 => (
+            0x4e8dbc,
+            NEXT_P2,
+            0x4e8da2,
+            "8b430c8d6e06894630",
+            Convoy { ships: 0x677b8c, size: 0x17c, count: 0x677c6a, pirate: 0x10, esi: false },
+        ),
+        Base::P3 => (
+            0x50c538,
+            NEXT_P3,
+            0x50c506,
+            "8b4b0c8d7e06894e30",
+            Convoy { ships: 0x6dd7a4, size: 0x180, count: 0x6dd894, pirate: 0x12, esi: true },
+        ),
+    };
+    p.check(copy, &hex(copy_bytes))?;
+    p.mid(site, next.len(), next, &[Ins::Bytes(next)], &[], convoy_speed_hook, 0)?;
+    CONVOY.set(c);
+    Ok(())
+}
+
+unsafe extern "C" fn convoy_speed_hook(ctx: *mut Ctx, _: u32) {
+    use pcore::mem::rd16;
+    let (c, k) = (&*ctx, CONVOY.get());
+    let group = if k.esi { c.esi } else { c.ebx };
+    let count = rd16(k.count) as u32;
+    let ship = |i: u32| rd32(k.ships).wrapping_add(i.wrapping_mul(k.size));
+    let lead = rd16(group + 0x10) as u32;
+    let v = if lead < count && rd32(ship(lead) + 0x24) != 0 { (rd32(group + 0x0c) << 6) / 115 + 4 } else { 0 };
+    let mut i = rd16(group + 0x0a) as u32;
+    // at most `count` steps: a damaged (closed) chain cannot hang the game
+    for _ in 0..count {
+        if i >= count {
+            return;
+        }
+        if rd16(ship(i) + 0x134) != k.pirate {
+            wr32(ship(i) + 0x30, v);
+        }
+        i = rd16(ship(i) + 0x06) as u32;
+    }
+}
+
 /// Kind 2Ch event 4C8DA0 (P2): the yearly rate `42D56000h / (7 * sum of town +2C0)` at 4C8E97 faults (#DE) when the
 /// sum is 0. Mid hook 4C8E95 (`xor edx,edx; div ecx; add eax,1`): divisor 0 -> quotient 0, so the rate +0C = 1.
 pub fn ev_kind2c_div(p: &mut Plan, _: Base) -> Result<(), String> {
