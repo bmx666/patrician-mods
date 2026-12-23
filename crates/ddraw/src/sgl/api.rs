@@ -2513,8 +2513,10 @@ pub unsafe extern "C" fn sgl_DrawText_Rect(x: i32, y: i32, rectangle: *const [i3
     sgl_Set2dClippingMode(previous_mode);
 }
 
-pub extern "C" fn sgl_Blt(sx: i32, sy: i32, dx: i32, dy: i32, width: i32, height: i32, _flags: u32) {
+/// Returns 0 (no error): the game tests it when the city and sea maps scroll and redraws the whole view otherwise.
+pub extern "C" fn sgl_Blt(sx: i32, sy: i32, dx: i32, dy: i32, width: i32, height: i32, _flags: u32) -> u32 {
     lock().blit_bitmap(sx, sy, dx, dy, width, height);
+    0
 }
 
 /// `sgl_Blt` of every active clipper rectangle (cut by the clip rectangle in mode 3) onto the same position; the
