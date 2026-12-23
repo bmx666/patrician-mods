@@ -1207,3 +1207,20 @@ pub fn files_lst_skip(p: &mut Plan, base: Base) -> Result<(), String> {
     p.patch(long, &hex("85c00f849b000000"), &hex("85c00f847c000000"))?;
     p.patch(short, &[0x85, 0xc0, 0x74, rel + 0x1b], &[0x85, 0xc0, 0x74, rel])
 }
+
+/// Age of a letter: the month byte (+01h) was masked with 7Fh, which keeps the bit 40h of a letter that waits for its
+/// player (hot seat); the month start was then read past the table (P2 622BCC, P3 672D78): the letter was deleted too
+/// early or never. Mask 0Fh, as the other readers. P2 4C248C, P3 4D680B (expiry) and 484469 (date in the letter
+/// window).
+pub fn letter_month(p: &mut Plan, base: Base) -> Result<(), String> {
+    let (sites, table): (&[u32], u32) = match base {
+        Base::P2 => (&[0x4c248c], 0x622bcc),
+        Base::P3 => (&[0x4d680b, 0x484469], 0x672d78),
+    };
+    for &va in sites {
+        // and eax,7Fh; mov cx,[eax*2+table]
+        p.check(va + 3, &cat(&[&hex("668b0c45"), &le(table)]))?;
+        p.patch(va, &hex("83e07f"), &hex("83e00f"))?;
+    }
+    Ok(())
+}
