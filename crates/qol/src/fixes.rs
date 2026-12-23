@@ -1258,3 +1258,24 @@ unsafe extern "C" fn letters_waiting_h(ctx: *mut Ctx, _: u32) {
     }
     c.resume = exit;
 }
+
+/// P2. The letter icon started to blink for every letter, also for kinds of class 4 (table 660950): records without
+/// text that no page of the letter window lists, so the click opened an empty list. Hooks over `mov ecx,[66C26C]; call
+/// 4222C0` (4C38B4: letter in esi, 4C3B14: edi): only for the classes 1..3, as the search for unread letters (476AB9).
+/// P3 starts the icon only together with the text of such a letter.
+pub fn letter_icon(p: &mut Plan, _: Base) -> Result<(), String> {
+    const UI: &[u8] = &[0x8b, 0x0d, 0x6c, 0xc2, 0x66, 0x00];
+    for (site, reg) in [(0x4c38b4, 6), (0x4c3b14, 7)] {
+        let code = cat(&[UI, &call_bytes(site + 6, 0x4222c0)]);
+        p.mid(site, 11, &code, &[Ins::Bytes(UI), Ins::Call(0x4222c0)], &[], letter_icon_h, reg | (site + 11) << 4)?;
+    }
+    Ok(())
+}
+
+unsafe extern "C" fn letter_icon_h(ctx: *mut Ctx, data: u32) {
+    let c = &mut *ctx;
+    let kind = rd8(*nav_reg(c, data & 0xf) + 4) as u32;
+    if !matches!(rd8(0x660950 + kind), 1..=3) {
+        c.resume = data >> 4;
+    }
+}

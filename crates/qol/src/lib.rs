@@ -91,6 +91,7 @@ const FEATURES: &[Feature] = &[
     Feature { key: "files_lst_skip", setting: false, what: "no hang on a missing file of files.lst", games: BOTH, install: fixes::files_lst_skip },
     Feature { key: "letter_month", setting: false, what: "waiting letters (hot seat) expire at the right time", games: BOTH, install: fixes::letter_month },
     Feature { key: "letters_waiting", setting: false, what: "all waiting letters (hot seat) are shown", games: BOTH, install: fixes::letters_waiting },
+    Feature { key: "letter_icon", setting: false, what: "letter icon blinks only for letters with a text", games: &[Base::P2], install: fixes::letter_icon },
     Feature { key: "building_backdrop_opacity", setting: false, what: "backdrop behind building window texts at the opacity of settings.ini", games: BOTH, install: ui::building_backdrop },
     Feature { key: "trade_route_dialog", setting: false, what: "wider trade route file dialog, large buttons", games: &[Base::P3], install: ui::trade_route_dialog },
     Feature { key: "wasd", setting: true, what: "WASD scrolls the town / sea map", games: BOTH, install: keys::wasd },
