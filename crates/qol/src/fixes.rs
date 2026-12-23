@@ -162,31 +162,43 @@ pub fn campaign_speed(p: &mut Plan, _: Base) -> Result<(), String> {
     p.patch(0x497eae, &hex("a1f0ca66008b915c010000895004"), &new)
 }
 
-/// Ship panel: current speed in tenths of a knot. Field `[ship+30h]` is the speed in 1/16 knot; the game printed
-/// v >> 4 with "%u". The hook prints t = (v*10 + 15) / 16 (rounded up: the game truncates, a snaikka at full speed
-/// would show 5.4 instead of 5.5) as "%u" when t % 10 = 0 (harbour "0"), else "%u.%u". The original pushed 3 sprintf
+/// Ship panel: current speed in tenths of a knot. Field `[ship+30h]` (i32) is the speed in 1/16 knot; the game printed
+/// v >> 4 with "%u". The sailing code stores (raw << 6) / 115 + 4 (P2 4F0EDC, 4E8FAE, 4E04AB; P3 516F5E, 50C741,
+/// 502525): the quarter knot is there for that cut, so it is taken off (not below 0) in the states +134h moved by that
+/// code (`PATH_P2`, `PATH_P3`). The harbour value (raw >> 1) has no addition. The hook prints t = (v*10 + 15) / 16
+/// (rounded up: a snaikka at full speed would show 5.4 instead of 5.5) as "%u" when t % 10 = 0 (harbour "0"), else
+/// "%u.%u". Full speed of the 4 ship types in both games: 5.5 / 6.0 / 4.5 / 5.0. The original pushed 3 sprintf
 /// arguments (cleaned up later with other values): the hook site keeps that stack with 3 dummy pushes.
 pub fn ship_speed(p: &mut Plan, base: Base) -> Result<(), String> {
-    let (site, sprintf, fu) = match base {
-        Base::P2 => (0x481224, 0x5f85f0, 0x65a630),
-        Base::P3 => (0x491db2, 0x64df80, 0x6ba468),
+    let (site, sprintf, fu, path) = match base {
+        Base::P2 => (0x481224, 0x5f85f0, 0x65a630, PATH_P2),
+        Base::P3 => (0x491db2, 0x64df80, 0x6ba468, PATH_P3),
     };
     // mov ecx,[eax+30h]; sar ecx,4; push ecx; push "%u"; push edx; call sprintf
     let expect = cat(&[&hex("8b4830c1f9045168"), &le(fu), &hex("52"), &call_bytes(site + 13, sprintf)]);
     p.check(fu, &hex("257500"))?;
     p.mid(site, 18, &expect, &[], &hex("6a006a006a00"), ship_speed_hook, 0)?;
-    SHIP.set((sprintf, fu));
+    SHIP.set((sprintf, fu, path));
     Ok(())
 }
 
-static SHIP: Cell<(u32, u32)> = Cell::new();
+/// Ship states (+134h) with a path speed: 0Dh sea, 0Eh sea (old saves), 10h pirate.
+const PATH_P2: &[u16] = &[0x0d, 0x0e, 0x10];
+/// Patrician III numbers: 0Fh sea (ship 506C90, convoy 50789B), 12h pirate (507B52), 16h convoy (50789B).
+const PATH_P3: &[u16] = &[0x0f, 0x12, 0x16];
+
+static SHIP: Cell<(u32, u32, &[u16])> = Cell::new();
 
 /// eax = ship, edx = buffer.
 unsafe extern "C" fn ship_speed_hook(ctx: *mut Ctx, _: u32) {
     let c = &mut *ctx;
-    let (sprintf, fu) = *SHIP.get();
+    let (sprintf, fu, path) = *SHIP.get();
     let f: Sprintf = core::mem::transmute(sprintf as usize);
-    let t = rd32(c.eax + 0x30).wrapping_mul(10).wrapping_add(15) >> 4;
+    let mut v = rd32(c.eax + 0x30) as i32;
+    if path.contains(&pcore::mem::rd16(c.eax + 0x134)) {
+        v = v.wrapping_sub(4).max(0);
+    }
+    let t = (v.wrapping_mul(10).wrapping_add(15) >> 4) as u32;
     let (int, frac) = (t / 10, t % 10);
     let fmt = if frac == 0 { fu as *const u8 } else { b"%u.%u\0".as_ptr() };
     c.eax = f(c.edx, fmt, int, frac) as u32;
