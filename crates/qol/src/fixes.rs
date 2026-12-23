@@ -1136,3 +1136,18 @@ pub fn nav_groups_msg(p: &mut Plan, base: Base) -> Result<(), String> {
     p.patch(ja, &jcc_bytes(0x87, ja, send), &jcc_bytes(0x87, ja, done))?;
     p.patch(entry, &le(send), &le(done))
 }
+
+// ---- fixes ported from the exe port: messages, letters, start, sea map groups ----
+
+/// P2. A convoy joins a pirate hideout (4EF4D0): the captain of each other ship moves to the lead ship, but 4EF5D9
+/// loads the index of the next person before 4EF5E9 ends the link, so the link of the next one was ended. A captain
+/// normally has none (FFFFh): the store went 65535 records past the start of the person table. Same-length patch of
+/// 4EF5D5..4EF5EE (ecx = person table, eax = index * 5, edi = captain field of the ship): `lea edx,[ecx+eax*4]; mov
+/// ax,[edx]; mov [edi],ax; mov word [edx],0FFFFh`, nops. P3 has no such code (its join 514B80 moves no captain, 502C00
+/// keeps the index).
+pub fn captain_link(p: &mut Plan, _: Base) -> Result<(), String> {
+    let old = hex("668b0481 668907 25ffff0000 8d1480 a1887b6700 66c70490ffff");
+    let mut new = hex("8d1481 668b02 668907 66c702ffff");
+    new.resize(old.len(), 0x90);
+    p.patch(0x4ef5d5, &old, &new)
+}
