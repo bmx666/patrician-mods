@@ -1151,3 +1151,11 @@ pub fn captain_link(p: &mut Plan, _: Base) -> Result<(), String> {
     new.resize(old.len(), 0x90);
     p.patch(0x4ef5d5, &old, &new)
 }
+
+/// P2. Search of the own hideout of a damaged pirate group (4E36F0): the record cursor starts at record 0, the counter
+/// at the clock value & 0Fh left in eax, so the last hideouts were never checked and the group waited at its own one.
+/// Same-length patch of 4E38AF (16): `xor eax,eax; cmp [esp+28h],eax; je 4E39C5; cmp eax,ebx; jae 4E393A`. edx (was
+/// [esp+28h]) is loaded again on every path. The P3 counterpart (505C90) has no such loop.
+pub fn hideout_search(p: &mut Plan, _: Base) -> Result<(), String> {
+    p.patch(0x4e38af, &hex("8b542428 85d2 0f840a010000 3bc3 737b"), &hex("33c0 39442428 0f840a010000 3bc3 737b"))
+}
