@@ -180,10 +180,16 @@ unsafe fn run(
         let n = bytes_out.len().min(h.length as usize);
         core::ptr::copy_nonoverlapping(bytes_out.as_ptr(), h.data, n);
     };
+    // a buffer the device refuses never gets DONE from it: marked here, so it is filled and written again
+    let write = |h: &mut WaveHdr| {
+        if waveOutWrite(out, h, size) != 0 {
+            h.flags |= WHDR_DONE;
+        }
+    };
     for h in hdrs.iter_mut() {
         waveOutPrepareHeader(out, h, size);
         fill(h);
-        waveOutWrite(out, h, size);
+        write(h);
     }
     while !stop.load(Ordering::SeqCst) {
         WaitForSingleObject(event, WAIT_MS);
@@ -195,7 +201,7 @@ unsafe fn run(
             if core::ptr::read_volatile(&h.flags) & WHDR_DONE != 0 {
                 fill(h);
                 h.flags &= !WHDR_DONE;
-                waveOutWrite(out, h, size);
+                write(h);
             }
         }
     }
