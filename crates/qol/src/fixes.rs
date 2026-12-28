@@ -3,18 +3,499 @@ use crate::util::*;
 use pcore::game::Base;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-/// Stuck background music / building sounds: the fade-out of the old track (stream slots +4 / +0Ch) steps 1 volume
-/// unit every 5000 / target ms with target = CURRENT slider volume; slider low or 0 while a track fades = minutes of
-/// the old track. Force target 127 (`jle` -> nops: always `mov ecx,7Fh`): every fade-out ends within 5 s.
+/// Music, ambience and tutorial voice (port of the exe fixes, `crates/exe/src/sound.rs`). Audio manager: streams +0
+/// ambience / +4 old ambience / +8 music / +0Ch old music / +10h building sound / +14h jingle, volumes +1B8h music /
+/// +1BCh effects, percent +1D8h.. per stream, +1C6h / +1C7h fade flags, +1E0h title flag. The original:
+/// - plays the tutorial voice in the slot of the building sound with the title flag set: no music or ambience until a
+///   building is left, and leaving one raises the music under the voice; opening the options closes the voice
+/// - ends the fade-in of the new track with the fade-out of the old one (one flag), and derives the step of the
+///   fade-out from the current slider: a low slider = minutes of the old track
+/// - fades the menu music in a thread that changes and closes whatever +8 holds, and refuses music meanwhile (for good
+///   when the thread ends before its pointer +120h is stored)
+/// - keeps the title flag of a game that was left: no menu music; P2 also none after a start with volume 0
+///
+/// Here the voice has its own stream; while it is heard everything else goes down to `DUCK_PCT` percent.
 pub fn music_fade(p: &mut Plan, base: Base) -> Result<(), String> {
-    let sites: [u32; 2] = match base {
-        Base::P2 => [0x43e3d8, 0x43e538],
-        Base::P3 => [0x444108, 0x444268],
-    };
-    for va in sites {
-        p.patch(va, &hex("83f97f7e05b97f0000"), &hex("83f97f9090b97f0000"))?;
+    let p2 = base == Base::P2;
+    let a = SND.set(match base {
+        Base::P2 => Snd {
+            p2,
+            audio: 0x66c4c8,
+            time: 0x676968,
+            menu_name: 0x268,
+            copy: 0x5fa4b4,
+            music_play: 0x43c9a0,
+            begin_thread: 0x600cfb,
+            sample_volume: 0x61a720,
+            set_sample_volume: 0x61a724,
+            sample_status: 0x61a750,
+            open: 0x61a754,
+            start: 0x61a748,
+            pause: 0x61a7a4,
+            close: 0x61a7a8,
+            status: 0x61a7c4,
+            volume: 0x61a728,
+            set_volume: 0x61a76c,
+        },
+        Base::P3 => Snd {
+            p2,
+            audio: 0x6cbdb8,
+            time: 0x6dccf0,
+            menu_name: 0x288,
+            copy: 0x64efc8,
+            music_play: 0x4426c0,
+            begin_thread: 0x654296,
+            sample_volume: 0x66a598,
+            set_sample_volume: 0x66a59c,
+            sample_status: 0x66a5c8,
+            open: 0x66a5cc,
+            start: 0x66a5c0,
+            pause: 0x66a61c,
+            close: 0x66a620,
+            status: 0x66a63c,
+            volume: 0x66a5a0,
+            set_volume: 0x66a5e4,
+        },
+    });
+    let at = |f2: u32, f3: u32| if p2 { f2 } else { f3 };
+    // whole functions: thread start, fades per frame
+    p.detour(at(0x43ccb0, 0x4429d0), &hex("568bf18b4668"), thread_start as *const () as usize as u32)?;
+    p.detour(at(0x43e300, 0x444030), &hex("5355568bf1"), fade_update as *const () as usize as u32)?;
+    // calls of the game's functions: (site, original target, ours)
+    let title_play = at(0x43c560, 0x442280);
+    let title_close = at(0x43db70, 0x4438a0);
+    let menu_music = if p2 { menu_music_p2 as *const () } else { menu_music_p3 as *const () };
+    for (site, from, to) in [
+        (at(0x5de324, 0x637e14), title_play, voice_play as *const ()),
+        (at(0x5dd20b, 0x636cfb), title_close, tutorial_clear as *const ()),
+        (at(0x422596, 0x423a9e), title_close, options_open as *const ()),
+        (at(0x42bbd5, 0x42f237), a.music_play, menu_music),
+    ] {
+        p.patch(site, &call_bytes(site, from), &call_bytes(site, to as usize as u32))?;
     }
-    Ok(())
+    // `call [slot]` (6 bytes) of volume functions
+    for (site, slot, to) in [
+        (at(0x43d863, 0x443593), a.set_sample_volume, sample_set as *const ()), // play
+        (at(0x43d364, 0x443094), a.sample_volume, sample_get as *const ()),     // new sample volume
+        (at(0x43d378, 0x4430a8), a.set_sample_volume, sample_set as *const ()),
+        (at(0x43d390, 0x4430c0), a.set_sample_volume, sample_set as *const ()),
+        (at(0x43c633, 0x442353), a.set_volume, stream_set as *const ()), // building sound start
+        (at(0x43caf5, 0x44281a), a.set_volume, stream_set as *const ()), // music start without fade
+        (at(0x43d0e2, 0x442e12), a.set_volume, slider_music as *const ()),
+        (at(0x43d281, 0x442fb1), a.set_volume, slider_effects as *const ()),
+    ] {
+        let new = cat(&[&call_bytes(site, to as usize as u32), &[0x90]]);
+        p.patch(site, &cat(&[&hex("ff15"), &le(slot)]), &new)?;
+    }
+    // music start: fade thread +120h not tested (`jne` -> nops)
+    let (site, to) = (at(0x43ca03, 0x442725), at(0x43cb71, 0x442896));
+    p.patch(site, &jcc_bytes(0x85, site, to), &[0x90; 6])?;
+    // play sound: the title flag refuses in the tutorial too (`sete cl` -> `mov cl,1`)
+    p.patch(at(0x43d472, 0x4431a2), &hex("0f94c1"), &hex("b10190"))?;
+    // tutorial page layout: close the voice only for a new page
+    let site = at(0x5de49a, 0x637f8a);
+    p.mid(site, 5, &call_bytes(site, title_close), &[], &[], tutorial_layout, 0)?;
+    // back from the options: `mov eax,[map view]`
+    let ins: &'static [u8] = if p2 { &[0xa1, 0x28, 0x2c, 0x75, 0x00] } else { &[0xa1, 0xac, 0x51, 0x6e, 0x00] };
+    p.mid(at(0x4227a0, 0x423cb2), 5, ins, &[Ins::Bytes(ins)], &[], options_closed, 0)?;
+    // main menu per frame (shared with the language selector of localization.dll)
+    let ins: &'static [u8] = if p2 { &[0xa0, 0x53, 0x68, 0x67, 0x00] } else { &[0xa0, 0xdb, 0xcb, 0x6d, 0x00] };
+    p.mid(at(0x42be90, 0x42f4f0), 5, ins, &[Ins::Bytes(ins)], &[], menu_frame, 0)
+}
+
+/// Addresses: globals, game functions, import slots of the Miles functions.
+struct Snd {
+    p2: bool,
+    /// Pointer to the audio manager.
+    audio: u32,
+    /// Frame time (ms).
+    time: u32,
+    /// Menu music file name (`CString`) in the main menu object.
+    menu_name: u32,
+    /// `CString` copy constructor.
+    copy: u32,
+    music_play: u32,
+    begin_thread: u32,
+    sample_volume: u32,
+    set_sample_volume: u32,
+    sample_status: u32,
+    open: u32,
+    start: u32,
+    pause: u32,
+    close: u32,
+    status: u32,
+    volume: u32,
+    set_volume: u32,
+}
+
+static SND: Cell<Snd> = Cell::new();
+/// Tutorial voice (HSTREAM, 0 none).
+static VOICE: AtomicU32 = AtomicU32::new(0);
+/// Frame time at which the voice was last heard.
+static VOICE_HEARD: AtomicU32 = AtomicU32::new(0);
+/// Everything but the voice is lowered.
+static DUCKED: AtomicBool = AtomicBool::new(false);
+/// Frame time of the last volume step of the building sound.
+static TITLE_STEP: AtomicU32 = AtomicU32::new(0);
+/// Music stream handed over to `fade_thread` (0 none).
+static FADE_OUT: AtomicU32 = AtomicU32::new(0);
+/// The last start of the menu music worked.
+static MENU_MUSIC: AtomicBool = AtomicBool::new(false);
+
+/// Miles status of samples and streams.
+const DONE: u32 = 2;
+const PLAYING: u32 = 4;
+const MAX_VOLUME: i32 = 0x7f;
+const FADE_MS: i32 = 5000;
+const DUCK_PCT: i32 = 25;
+/// Lowering: ms per volume unit.
+const DUCK_STEP_MS: u32 = 8;
+/// The volumes stay low so long after the voice (the pause between two pages is shorter).
+const DUCK_HOLD_MS: u32 = 1000;
+
+unsafe fn ail1(slot: u32, a: u32) -> u32 {
+    let f: unsafe extern "system" fn(u32) -> u32 = core::mem::transmute(rd32(slot) as usize);
+    f(a)
+}
+
+unsafe fn ail2(slot: u32, a: u32, b: u32) -> u32 {
+    let f: unsafe extern "system" fn(u32, u32) -> u32 = core::mem::transmute(rd32(slot) as usize);
+    f(a, b)
+}
+
+unsafe fn now() -> u32 {
+    rd32(SND.get().time)
+}
+
+fn duck(v: i32) -> i32 {
+    if DUCKED.load(Ordering::Relaxed) { v * DUCK_PCT / 100 } else { v }
+}
+
+unsafe fn stream_close(stream: u32) {
+    ail2(SND.get().pause, stream, 1);
+    ail1(SND.get().close, stream);
+}
+
+/// Stream in the manager field `field`: closed, 0.
+unsafe fn field_close(field: u32) {
+    let stream = rd32(field);
+    if stream != 0 {
+        stream_close(stream);
+        wr32(field, 0);
+    }
+}
+
+unsafe fn voice_close() {
+    let voice = VOICE.swap(0, Ordering::Relaxed);
+    if voice != 0 {
+        stream_close(voice);
+    }
+}
+
+/// Volumes lowered / raised: playing samples at once, streams by the fades.
+unsafe fn duck_set(s: u32, on: bool) {
+    let a = SND.get();
+    if DUCKED.swap(on, Ordering::Relaxed) == on {
+        return;
+    }
+    for i in 0..20 {
+        let sample = rd32(s + 0x18 + 4 * i);
+        if ail1(a.sample_status, sample) == PLAYING {
+            let v = ail1(a.sample_volume, sample) as i32;
+            let v = if on { duck(v) } else { (v * 100 / DUCK_PCT).min(MAX_VOLUME) };
+            ail2(a.set_sample_volume, sample, v as u32);
+        }
+    }
+    for (flag, time) in [(0x1c6, 0x1c8), (0x1c7, 0x1d0)] {
+        wr8(s + flag, 1);
+        wr32(s + time, now());
+    }
+}
+
+/// Per frame: finished voice closed, volumes by the state of the voice.
+unsafe fn duck_update(s: u32) {
+    let voice = VOICE.load(Ordering::Relaxed);
+    let status = if voice != 0 { ail1(SND.get().status, voice) } else { DONE };
+    if status == DONE {
+        voice_close();
+    }
+    if status == PLAYING && rd32(s + 0x1bc) != 0 {
+        VOICE_HEARD.store(now(), Ordering::Relaxed);
+        duck_set(s, true);
+    } else if now().wrapping_sub(VOICE_HEARD.load(Ordering::Relaxed)) >= DUCK_HOLD_MS {
+        duck_set(s, false);
+    }
+}
+
+/// Tutorial voice instead of 43C560 / 442280 `(FFFFh, name, 0)`.
+unsafe extern "thiscall" fn voice_play(s: u32, _index: u32, name: u32, _flag: u32) {
+    let a = SND.get();
+    voice_close();
+    let volume = rd32(s + 0x1bc) as i32;
+    if rd32(s + 0x68) == 0 || volume == 0 {
+        return;
+    }
+    let open: unsafe extern "system" fn(u32, u32, u32) -> u32 = core::mem::transmute(rd32(a.open) as usize);
+    let stream = open(rd32(s + 0x68), name, 0x3e800);
+    if stream == 0 {
+        return;
+    }
+    ail2(a.set_volume, stream, volume.clamp(0, MAX_VOLUME) as u32);
+    ail1(a.start, stream);
+    VOICE.store(stream, Ordering::Relaxed);
+    duck_update(s);
+}
+
+/// Tutorial texts freed.
+unsafe extern "thiscall" fn tutorial_clear(_s: u32) {
+    voice_close();
+}
+
+/// Tutorial page layout `(restart)` (at `[esp+1Ch]`): 0 (display mode set, also after the options) keeps the voice.
+unsafe extern "C" fn tutorial_layout(ctx: *mut Ctx, _: u32) {
+    if *(*ctx).stack(0x1c) as u8 != 0 {
+        voice_close();
+    }
+}
+
+/// Voice and building sound paused (1) / continued (0).
+unsafe fn talk_pause(s: u32, on: u32) {
+    for stream in [VOICE.load(Ordering::Relaxed), rd32(s + 0x10)] {
+        if stream != 0 {
+            ail2(SND.get().pause, stream, on);
+        }
+    }
+}
+
+/// Options opened in the game: normal volumes for the sliders.
+unsafe extern "thiscall" fn options_open(s: u32) {
+    talk_pause(s, 1);
+    duck_set(s, false);
+}
+
+unsafe extern "C" fn options_closed(_: *mut Ctx, _: u32) {
+    let a = SND.get();
+    let s = rd32(a.audio);
+    let voice = VOICE.load(Ordering::Relaxed);
+    if voice != 0 {
+        ail2(a.set_volume, voice, (rd32(s + 0x1bc) as i32).clamp(0, MAX_VOLUME) as u32);
+    }
+    talk_pause(s, 0);
+}
+
+unsafe extern "system" fn sample_set(sample: u32, v: i32) -> u32 {
+    ail2(SND.get().set_sample_volume, sample, duck(v) as u32)
+}
+
+/// Current sample volume, compared with the new one before that is set; lowered: never equal.
+unsafe extern "system" fn sample_get(sample: u32) -> u32 {
+    if DUCKED.load(Ordering::Relaxed) {
+        return u32::MAX;
+    }
+    ail1(SND.get().sample_volume, sample)
+}
+
+unsafe extern "system" fn stream_set(stream: u32, v: i32) -> u32 {
+    TITLE_STEP.store(now(), Ordering::Relaxed);
+    ail2(SND.get().set_volume, stream, duck(v) as u32)
+}
+
+/// Volume of the music slider: the old track (also the one held quiet in a building) is never raised, a fade-in goes on.
+unsafe extern "system" fn slider_music(stream: u32, v: i32) -> u32 {
+    let s = rd32(SND.get().audio);
+    slider_set(stream, v, stream == rd32(s + 0xc) || rd8(s + 0x1c7) != 0)
+}
+
+/// The same for the ambience and the effects slider.
+unsafe extern "system" fn slider_effects(stream: u32, v: i32) -> u32 {
+    let s = rd32(SND.get().audio);
+    slider_set(stream, v, stream == rd32(s + 4) || rd8(s + 0x1c6) != 0)
+}
+
+unsafe fn slider_set(stream: u32, v: i32, fading: bool) -> u32 {
+    let a = SND.get();
+    let v = duck(v);
+    if fading && v > ail1(a.volume, stream) as i32 {
+        return 0;
+    }
+    ail2(a.set_volume, stream, v as u32)
+}
+
+/// Volume of `stream` toward `percent` * `volume` / 100 (up in 5 s, down one unit per `DUCK_STEP_MS`), `time` = frame
+/// time of the last step; true: not there yet.
+unsafe fn fade_in(stream: u32, percent: u32, volume: u32, time: *mut u32) -> bool {
+    let a = SND.get();
+    let target = duck((percent.wrapping_mul(volume) as i32 / 100).clamp(0, MAX_VOLUME));
+    let cur = ail1(a.volume, stream) as i32;
+    let down = cur > target;
+    let step = if down { DUCK_STEP_MS } else { (FADE_MS / target.max(1)) as u32 };
+    let d = now().wrapping_sub(*time) / step;
+    if d == 0 {
+        return true;
+    }
+    let v = if down { cur.saturating_sub_unsigned(d).max(target) } else { cur.saturating_add_unsigned(d).min(target) };
+    ail2(a.set_volume, stream, v as u32);
+    *time = now();
+    v != target
+}
+
+/// Old stream in `field`: down to 0 within 5 s and closed, or to `hold` and kept; true: not there yet.
+unsafe fn fade_out(field: u32, time: u32, hold: Option<i32>) -> bool {
+    let a = SND.get();
+    let stream = rd32(field);
+    let d = now().wrapping_sub(rd32(time)) / (FADE_MS / MAX_VOLUME) as u32;
+    if d == 0 {
+        return true;
+    }
+    let cur = ail1(a.volume, stream) as i32;
+    let v = cur.saturating_sub_unsigned(d);
+    match hold {
+        Some(hold) if v <= hold => {
+            if cur > hold {
+                ail2(a.set_volume, stream, hold as u32);
+            }
+            false
+        }
+        _ if v <= 0 => {
+            field_close(field);
+            false
+        }
+        _ => {
+            ail2(a.set_volume, stream, v as u32);
+            wr32(time, now());
+            true
+        }
+    }
+}
+
+/// 43E300 / 444030 `()` per frame: each flag stays set until both fades are over.
+unsafe extern "thiscall" fn fade_update(s: u32) {
+    duck_update(s);
+    if rd8(s + 0x1c6) != 0 {
+        let mut on = false;
+        if rd32(s) != 0 {
+            on = fade_in(rd32(s), rd8(s + 0x1d8) as u32, rd32(s + 0x1bc), (s + 0x1c8) as *mut u32);
+        }
+        if rd32(s + 4) != 0 {
+            on |= fade_out(s + 4, s + 0x1cc, None);
+        }
+        wr8(s + 0x1c6, on as u8);
+    }
+    if rd8(s + 0x1c7) != 0 {
+        let mut on = false;
+        if rd32(s + 8) != 0 {
+            on = fade_in(rd32(s + 8), rd8(s + 0x1da) as u32, rd32(s + 0x1b8), (s + 0x1d0) as *mut u32);
+        }
+        if rd32(s + 0xc) != 0 {
+            let hold = (rd8(s + 0x1dc) == 0).then(|| rd8(s + 0x1c4) as i32);
+            on |= fade_out(s + 0xc, s + 0x1d4, hold);
+        }
+        wr8(s + 0x1c7, on as u8);
+    }
+    if rd32(s + 0x10) != 0 {
+        let mut time = TITLE_STEP.load(Ordering::Relaxed);
+        fade_in(rd32(s + 0x10), 100, rd32(s + 0x1bc), &mut time);
+        TITLE_STEP.store(time, Ordering::Relaxed);
+    }
+}
+
+/// 43CCB0 / 4429D0 `()` menu music out: its stream leaves the manager before the thread starts.
+unsafe extern "thiscall" fn thread_start(s: u32) -> u32 {
+    let music = rd32(s + 8);
+    if rd32(s + 0x68) == 0 || music == 0 {
+        return 0;
+    }
+    wr32(s + 8, 0);
+    let old = FADE_OUT.swap(music, Ordering::AcqRel);
+    if old != 0 {
+        stream_close(old);
+    }
+    let begin: unsafe extern "system" fn(u32, u32, i32, u32, u32, u32) -> u32 =
+        core::mem::transmute(SND.get().begin_thread as usize);
+    begin(fade_thread as *const () as usize as u32, s, 0, 0, 0, 0)
+}
+
+/// MFC thread procedure: the stream of `thread_start` from its volume to 0 in 5 s, closed.
+unsafe extern "C" fn fade_thread(_s: u32) -> u32 {
+    let music = FADE_OUT.swap(0, Ordering::AcqRel);
+    if music == 0 {
+        return 0;
+    }
+    let a = SND.get();
+    let volume = ail1(a.volume, music) as i32;
+    for v in (1..volume).rev() {
+        std::thread::sleep(std::time::Duration::from_millis((FADE_MS / volume) as u64));
+        ail2(a.set_volume, music, v as u32);
+    }
+    stream_close(music);
+    0
+}
+
+/// Main menu entered: everything of the last game closed, its flags cleared.
+unsafe fn session_end(s: u32) {
+    if rd32(s + 0x68) == 0 {
+        return;
+    }
+    voice_close();
+    DUCKED.store(false, Ordering::Relaxed);
+    for field in [0, 4, 8, 0xc, 0x10, 0x14] {
+        field_close(s + field);
+    }
+    // inside a building, fades, jingle, title
+    for flag in [0x1c5, 0x1c6, 0x1c7, 0x1df, 0x1e0] {
+        wr8(s + flag, 0);
+    }
+}
+
+/// Menu music `name` (`CString`, destroyed by the callee) at once and looped, with volume 0 too: the slider then raises
+/// the running stream. P3 has a parameter for that.
+unsafe fn menu_play(s: u32, name: u32) {
+    let a = SND.get();
+    if a.p2 {
+        let play: unsafe extern "thiscall" fn(u32, u32, u32, u32, u32) -> u32 = core::mem::transmute(a.music_play as usize);
+        let volume = rd32(s + 0x1b8);
+        if volume == 0 {
+            wr32(s + 0x1b8, 1);
+        }
+        play(s, name, 100, 1, 1);
+        if volume == 0 {
+            wr32(s + 0x1b8, 0);
+            if rd32(s + 8) != 0 {
+                ail2(a.set_volume, rd32(s + 8), 0);
+            }
+        }
+    } else {
+        let play: unsafe extern "thiscall" fn(u32, u32, u32, u32, u32, u32) -> u32 =
+            core::mem::transmute(a.music_play as usize);
+        play(s, name, 100, 1, 1, 1);
+    }
+    MENU_MUSIC.store(rd32(s + 8) != 0, Ordering::Relaxed);
+}
+
+/// Call of the music start on entering the main menu.
+unsafe extern "thiscall" fn menu_music_p2(s: u32, name: u32, _percent: u32, _now: u32, _looped: u32) -> u32 {
+    session_end(s);
+    menu_play(s, name);
+    0
+}
+
+unsafe extern "thiscall" fn menu_music_p3(s: u32, name: u32, _percent: u32, _now: u32, _looped: u32, _silent: u32) -> u32 {
+    session_end(s);
+    menu_play(s, name);
+    0
+}
+
+/// Main menu frame (ecx = menu): music faded out for a game that did not start, or closed by the options: again.
+unsafe extern "C" fn menu_frame(ctx: *mut Ctx, _: u32) {
+    let a = SND.get();
+    let s = rd32(a.audio);
+    if s == 0 || rd32(s + 8) != 0 || !MENU_MUSIC.load(Ordering::Relaxed) {
+        return;
+    }
+    let copy: unsafe extern "thiscall" fn(*mut u32, u32) -> u32 = core::mem::transmute(a.copy as usize);
+    let mut name = 0u32;
+    copy(&mut name, (*ctx).ecx + a.menu_name);
+    menu_play(s, name);
 }
 
 /// New single game screen: the top right title used the "Game settings" string pointer (same as the Details screen).

@@ -34,7 +34,7 @@ struct Feature {
 const BOTH: &[Base] = &[Base::P2, Base::P3];
 
 const FEATURES: &[Feature] = &[
-    Feature { key: "music_fade", setting: false, what: "old music track fades out within 5 s at any volume", games: BOTH, install: fixes::music_fade },
+    Feature { key: "music_fade", setting: false, what: "music and ambience fades, tutorial voice in its own stream, menu music always back", games: BOTH, install: fixes::music_fade },
     Feature { key: "tutorial_ambience", setting: false, what: "building ambience no longer stuck in the tutorial", games: BOTH, install: fixes::tutorial_ambience },
     Feature { key: "single_game_title", setting: false, what: "single game screen title", games: BOTH, install: fixes::single_game_title },
     Feature { key: "shipyard_knots", setting: true, what: "shipyard shows the real base speed in knots", games: BOTH, install: fixes::shipyard_knots },
